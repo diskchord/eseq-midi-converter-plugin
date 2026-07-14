@@ -1,0 +1,175 @@
+<?php
+/**
+ * Lightweight WordPress-integration smoke tests.
+ *
+ * These stubs exercise rendering and cache-safe configuration without a full
+ * WordPress bootstrap. Run with: php tests/test-wordpress-integration.php
+ */
+
+define( 'ABSPATH', __DIR__ . '/' );
+define( 'APS_EMC_VERSION', '1.1.0' );
+define( 'APS_EMC_FILE', dirname( __DIR__ ) . '/eseq-midi-converter.php' );
+define( 'APS_EMC_DIR', dirname( __DIR__ ) . '/' );
+define( 'APS_EMC_URL', 'https://example.com/wp-content/plugins/eseq-midi-converter/' );
+define( 'MB_IN_BYTES', 1048576 );
+define( 'MINUTE_IN_SECONDS', 60 );
+
+$test_styles = array();
+$test_scripts = array();
+$test_did_print_styles = false;
+$test_unique_id = 0;
+$test_assertions = 0;
+$test_transients = array();
+$test_filter_values = array();
+$test_wp_max_upload = 20 * MB_IN_BYTES;
+
+class WP_Post {
+	public $post_content = '';
+}
+
+function add_action() {}
+function add_filter() {}
+function add_shortcode() {}
+function add_management_page() {}
+function apply_filters( $name, $value ) { global $test_filter_values; return array_key_exists( $name, $test_filter_values ) ? $test_filter_values[ $name ] : $value; }
+function wp_max_upload_size() { global $test_wp_max_upload; return $test_wp_max_upload; }
+function wp_register_style( $handle ) { global $test_styles; $test_styles[ $handle ] = 'registered'; }
+function wp_register_script( $handle ) { global $test_scripts; $test_scripts[ $handle ] = 'registered'; }
+function wp_enqueue_style( $handle ) { global $test_styles; $test_styles[ $handle ] = 'enqueued'; }
+function wp_enqueue_script( $handle ) { global $test_scripts; $test_scripts[ $handle ] = 'enqueued'; }
+function wp_style_is( $handle, $state ) {
+	global $test_styles;
+	if ( 'registered' === $state ) {
+		return isset( $test_styles[ $handle ] );
+	}
+	return isset( $test_styles[ $handle ] ) && $state === $test_styles[ $handle ];
+}
+function wp_script_is( $handle, $state ) {
+	global $test_scripts;
+	if ( 'registered' === $state ) {
+		return isset( $test_scripts[ $handle ] );
+	}
+	return isset( $test_scripts[ $handle ] ) && $state === $test_scripts[ $handle ];
+}
+function did_action( $name ) { global $test_did_print_styles; return 'wp_print_styles' === $name && $test_did_print_styles ? 1 : 0; }
+function wp_print_styles( $handle ) { global $test_styles; $test_styles[ $handle ] = 'done'; echo '<link data-test-style="' . $handle . '">'; }
+function shortcode_atts( $defaults, $attributes ) { return array_merge( $defaults, $attributes ); }
+function __( $text ) { return $text; }
+function esc_html__( $text ) { return $text; }
+function esc_attr_e( $text ) { echo htmlspecialchars( $text, ENT_QUOTES, 'UTF-8' ); }
+function esc_html_e( $text ) { echo htmlspecialchars( $text, ENT_QUOTES, 'UTF-8' ); }
+function esc_html( $text ) { return htmlspecialchars( (string) $text, ENT_QUOTES, 'UTF-8' ); }
+function esc_attr( $text ) { return htmlspecialchars( (string) $text, ENT_QUOTES, 'UTF-8' ); }
+function esc_url( $text ) { return htmlspecialchars( (string) $text, ENT_QUOTES, 'UTF-8' ); }
+function wp_json_encode( $value ) { return json_encode( $value ); }
+function admin_url( $path = '' ) { return 'https://example.com/wp-admin/' . ltrim( $path, '/' ); }
+function home_url() { return 'https://example.com/'; }
+function wp_unique_id() { global $test_unique_id; return (string) ++$test_unique_id; }
+function size_format( $bytes ) { return ( $bytes / MB_IN_BYTES ) . ' MB'; }
+function plugin_basename( $path ) { return basename( $path ); }
+function has_shortcode( $content, $tag ) { return false !== strpos( $content, '[' . $tag ); }
+function sanitize_file_name( $name ) { return preg_replace( '/[^A-Za-z0-9._-]/', '-', basename( $name ) ); }
+function sanitize_text_field( $value ) { return trim( strip_tags( (string) $value ) ); }
+function wp_unslash( $value ) { return is_string( $value ) ? stripslashes( $value ) : $value; }
+function wp_parse_url( $url ) { return parse_url( $url ); }
+function wp_salt() { return 'integration-test-salt'; }
+function get_transient( $key ) { global $test_transients; return isset( $test_transients[ $key ] ) ? $test_transients[ $key ] : false; }
+function set_transient( $key, $value ) { global $test_transients; $test_transients[ $key ] = $value; return true; }
+
+require_once APS_EMC_DIR . 'includes/class-aps-emc-conversion-exception.php';
+require_once APS_EMC_DIR . 'includes/class-aps-emc-converter.php';
+require_once APS_EMC_DIR . 'includes/class-aps-emc-request-handler.php';
+require_once APS_EMC_DIR . 'includes/class-aps-emc-plugin.php';
+
+function integration_assert( $condition, $message ) {
+	global $test_assertions;
+	++$test_assertions;
+	if ( ! $condition ) {
+		throw new RuntimeException( 'Assertion failed: ' . $message );
+	}
+}
+
+$plugin = APS_EMC_Plugin::instance();
+$plugin->register_assets();
+$html = $plugin->render_converter();
+
+integration_assert( false !== strpos( $html, 'class="aps-emc"' ), 'shortcode renders the converter root' );
+integration_assert( false !== strpos( $html, 'aria-label="Select files to convert"' ), 'file input has an accessible name' );
+integration_assert( false !== strpos( $html, 'aria-label="Overall batch progress"' ), 'overall progress has an accessible name' );
+integration_assert( false !== strpos( $html, 'Download all as ZIP' ), 'batch download is a single ZIP action' );
+integration_assert( false !== strpos( $html, 'Convert E-SEQ to MIDI' ), 'direction buttons have explicit accessible labels' );
+integration_assert( false !== strpos( $html, '<details class="aps-emc__options" data-options>' ), 'advanced controls use a native Options disclosure' );
+integration_assert( false === strpos( $html, '<details class="aps-emc__options" data-options open' ), 'Options disclosure is collapsed by default' );
+integration_assert( false !== strpos( $html, 'data-playback-fix checked' ), 'silent-MIDI repair is enabled by default' );
+$options_start = strpos( $html, '<details class="aps-emc__options"' );
+$options_end   = strpos( $html, '</details>', $options_start );
+$format_position = strpos( $html, 'data-format-options', $options_start );
+$repair_position = strpos( $html, 'data-playback-option', $options_start );
+integration_assert( false !== $format_position && $format_position < $options_end, 'E-SEQ output format is inside Options' );
+integration_assert( false !== $repair_position && $repair_position < $options_end, 'MIDI playback repair is inside Options' );
+integration_assert( 'enqueued' === $test_styles['aps-emc-converter'], 'shortcode enqueues its stylesheet' );
+integration_assert( 'enqueued' === $test_scripts['aps-emc-converter'], 'shortcode enqueues its script' );
+
+preg_match( '/data-config="([^"]+)"/', $html, $matches );
+$config = json_decode( html_entity_decode( $matches[1], ENT_QUOTES, 'UTF-8' ), true );
+integration_assert( is_array( $config ), 'shortcode configuration is valid JSON' );
+integration_assert( ! isset( $config['requestToken'] ), 'cacheable shortcode markup contains no expiring request token' );
+integration_assert( 'eseq-midi-conversions.zip' === $config['archiveName'], 'shortcode configures the ZIP filename' );
+
+/* A dynamically rendered late shortcode prints its style handle exactly once. */
+$test_did_print_styles = true;
+$test_styles['aps-emc-converter'] = 'enqueued';
+$late_html = $plugin->render_converter( array( 'default_direction' => 'midi-to-eseq' ) );
+integration_assert( 0 === strpos( $late_html, '<link data-test-style="aps-emc-converter">' ), 'late shortcode emits its otherwise-missed stylesheet' );
+integration_assert( 'done' === $test_styles['aps-emc-converter'], 'late stylesheet is marked done to prevent duplication' );
+
+$handler = APS_EMC_Request_Handler::instance();
+$test_filter_values['aps_emc_max_file_size'] = 64 * MB_IN_BYTES;
+$test_wp_max_upload = 64 * MB_IN_BYTES;
+integration_assert( 32 * MB_IN_BYTES === $handler->max_file_size(), 'public upload limit cannot exceed the parser input ceiling' );
+unset( $test_filter_values['aps_emc_max_file_size'] );
+$test_wp_max_upload = 20 * MB_IN_BYTES;
+$origin = new ReflectionMethod( $handler, 'normalized_origin' );
+$origin->setAccessible( true );
+integration_assert( 'https://example.com:443' === $origin->invoke( $handler, 'https://EXAMPLE.com/path' ), 'origin normalization includes the HTTPS default port' );
+integration_assert( 'https://example.com:8443' === $origin->invoke( $handler, 'https://example.com:8443/path' ), 'origin normalization preserves a nondefault port' );
+integration_assert( 'http://example.com:80' === $origin->invoke( $handler, 'http://example.com/' ), 'origin normalization distinguishes HTTP from HTTPS' );
+
+$repair_policy = new ReflectionMethod( $handler, 'requested_cc7_policy' );
+$repair_policy->setAccessible( true );
+$_POST = array();
+integration_assert( 'playback_fix_100' === $repair_policy->invoke( $handler, 'eseq-to-midi' ), 'missing repair option uses automatic repair for MIDI output' );
+$_POST['playback_fix'] = '0';
+integration_assert( 'preserve' === $repair_policy->invoke( $handler, 'eseq-to-midi' ), 'Options panel can request controller-exact preservation' );
+$_POST['playback_fix'] = '1';
+integration_assert( 'playback_fix_100' === $repair_policy->invoke( $handler, 'eseq-to-midi' ), 'checked repair option selects the conservative APS repair' );
+$_POST['playback_fix'] = 'unexpected';
+try {
+	$repair_policy->invoke( $handler, 'eseq-to-midi' );
+	integration_assert( false, 'invalid repair option is rejected' );
+} catch ( APS_EMC_Conversion_Exception $exception ) {
+	integration_assert( false !== stripos( $exception->getMessage(), 'repair option' ), 'invalid repair option returns a targeted error' );
+}
+integration_assert( 'preserve' === $repair_policy->invoke( $handler, 'midi-to-eseq' ), 'MIDI-to-E-SEQ keeps controller data unchanged' );
+$_POST = array();
+
+/* The per-address limiter retains only accepted requests from the last ten minutes. */
+$_SERVER['REMOTE_ADDR'] = '192.0.2.10';
+$rate_limit = new ReflectionMethod( $handler, 'enforce_rate_limit' );
+$rate_limit->setAccessible( true );
+$rate_limit->invoke( $handler );
+$rate_key = array_keys( $test_transients )[0];
+$test_transients[ $rate_key ] = array( time() - 601, time() - 1 );
+$rate_limit->invoke( $handler );
+integration_assert( 2 === count( $test_transients[ $rate_key ] ), 'rate limiter prunes requests outside its rolling window' );
+$test_transients[ $rate_key ] = array_fill( 0, 75, time() );
+try {
+	$rate_limit->invoke( $handler );
+	integration_assert( false, 'rate limiter rejects the seventy-sixth request' );
+} catch ( ReflectionException $exception ) {
+	throw $exception;
+} catch ( APS_EMC_Conversion_Exception $exception ) {
+	integration_assert( 429 === $exception->getCode(), 'rate limiter returns HTTP 429 at the configured limit' );
+}
+
+echo 'WordPress integration tests passed: ' . $test_assertions . " assertions.\n";

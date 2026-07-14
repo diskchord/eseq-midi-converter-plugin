@@ -1,0 +1,382 @@
+# E-SEQ MIDI Converter translations.
+# Copyright (C) 2026 Alex's Piano Service LLC
+# This file is distributed under the same license as the E-SEQ MIDI Converter package.
+# Translators: https://www.alexanderpeppe.com/contact/
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: E-SEQ MIDI Converter 1.1.0\n"
+"Report-Msgid-Bugs-To: https://www.alexanderpeppe.com/contact/\n"
+"POT-Creation-Date: 2026-07-13 21:12-0400\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Domain: eseq-midi-converter\n"
+
+#: includes/class-aps-emc-plugin.php:106
+msgid "E-SEQ ⇄ MIDI Converter"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:107
+msgid "Convert Yamaha E-SEQ and Standard MIDI files in either direction."
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:148
+msgid "Choose E-SEQ files"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:149
+msgid "Choose MIDI files"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:150
+msgid "Drop .FIL, .MDA, .ESQ, or .ESEQ files here"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:151
+msgid "Drop .MID or .MIDI files here"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:152
+msgid "Queued"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:153
+msgid "Uploading"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:154
+msgid "Converting"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:155
+msgid "Ready to download"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:156
+msgid "Conversion failed"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:157
+msgid "Cancelled"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:158
+msgid "Download"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:159
+msgid "Retry"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:160
+msgid "Remove"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:161
+msgid "Only .FIL, .MDA, .ESQ, and .ESEQ files can be added in this direction."
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:162
+msgid "Only .MID and .MIDI files can be added in this direction."
+msgstr ""
+
+#. translators: %d: maximum batch file count.
+#: includes/class-aps-emc-plugin.php:165
+#, php-format
+msgid "You can add up to %d files in one batch."
+msgstr ""
+
+#. translators: %s: maximum file size.
+#: includes/class-aps-emc-plugin.php:170
+#, php-format
+msgid "Each file must be %s or smaller."
+msgstr ""
+
+#. translators: %s: maximum selected batch size.
+#: includes/class-aps-emc-plugin.php:175
+#, php-format
+msgid "The selected batch must be %s or smaller."
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:178
+msgid "The connection was interrupted. Try this file again."
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:179
+msgid "The conversion took too long for this server. Try the file again."
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:180
+msgid "The server could not convert this file."
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:181
+msgid ""
+"Changing direction will clear the files currently in this batch. Continue?"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:182
+msgid "Add at least one file before starting conversion."
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:183
+#, php-format
+msgid "%1$d of %2$d finished"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:184
+msgid "Preparing ZIP…"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:185
+msgid ""
+"The completed files could not be packaged. Download them individually "
+"instead."
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:209
+msgid "Conversion direction"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:210
+msgid "Convert E-SEQ to MIDI"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:213
+msgid "Convert MIDI to E-SEQ"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:220
+msgid "Options"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:221
+msgid "Conversion settings"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:225
+msgid "E-SEQ output format"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:228
+msgid "Disklavier .FIL"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:228
+msgid "For classic Yamaha Disklavier systems"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:232
+msgid "Clavinova .MDA"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:232
+msgid "For compatible Clavinova and CVP systems"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:238
+msgid "Repair silent MIDI playback automatically"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:238
+msgid ""
+"Repairs an unrestored early channel-volume (CC7) zero when notes follow. "
+"Turn this off only to preserve the original controller data exactly."
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:244
+msgid "Select files to convert"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:247
+msgid "or"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:248
+msgid "Choose files"
+msgstr ""
+
+#. translators: 1: file count, 2: per-file size, 3: total batch size.
+#: includes/class-aps-emc-plugin.php:254
+#, php-format
+msgid "Up to %1$d files · %2$s each · %3$s per batch"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:269
+msgid "Your files"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:272
+msgid "Clear all"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:274
+msgid "Overall batch progress"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:277
+msgid "Convert files"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:278
+msgid "Cancel remaining"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:279
+msgid "Download all as ZIP"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:285
+msgid ""
+"Files are converted only for this request and are not saved to the WordPress "
+"Media Library."
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:287
+msgid "JavaScript is required to use the batch converter."
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:301 includes/class-aps-emc-plugin.php:302
+#: includes/class-aps-emc-plugin.php:317
+msgid "E-SEQ MIDI Converter"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:318
+msgid "Add the converter to any page or post with this shortcode:"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:320
+msgid "Optional shortcode settings"
+msgstr ""
+
+#. translators: %s: server upload limit.
+#: includes/class-aps-emc-plugin.php:327
+#, php-format
+msgid "Current per-file upload limit: %s."
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:333
+msgid ""
+"Supported input: Yamaha E-SEQ .FIL/.MDA/.ESQ/.ESEQ and Standard MIDI format "
+"0 or 1. MIDI format 2 and SMPTE-timed files are not supported."
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:334
+msgid ""
+"Silent-MIDI playback repair is automatic for E-SEQ-to-MIDI conversion. "
+"Visitors can open Options to disable it for exact controller preservation or "
+"to choose FIL/MDA output in the other direction."
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:348
+msgid "Setup"
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:74
+msgid "Choose a valid conversion direction."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:79
+msgid "Choose a valid E-SEQ output format."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:86
+msgid "The uploaded file could not be read completely."
+msgstr ""
+
+#. translators: %s: short support reference.
+#: includes/class-aps-emc-request-handler.php:115
+#, php-format
+msgid ""
+"The file could not be converted. Please try again or contact support with "
+"reference %s."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:132
+msgid "This endpoint only accepts file uploads."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:145
+msgid "Cross-site conversion requests are not allowed."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:177
+msgid "Choose a valid MIDI playback repair option."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:221
+msgid ""
+"Another conversion request is starting from this connection. Please retry in "
+"a moment."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:243
+msgid ""
+"Too many files have been submitted from this connection. Please wait a few "
+"minutes and try again."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:287
+msgid "The converter is busy right now. Please retry this file in a moment."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:339
+msgid "No file was received."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:353
+msgid "The upload could not be verified."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:356
+msgid "The selected file is empty."
+msgstr ""
+
+#. translators: %s: maximum file size.
+#: includes/class-aps-emc-request-handler.php:362
+#, php-format
+msgid "This file exceeds the %s upload limit."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:375
+msgid "Select a Yamaha E-SEQ file with a .FIL, .MDA, .ESQ, or .ESEQ extension."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:376
+msgid "Select a Standard MIDI file with a .MID or .MIDI extension."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:382
+msgid "The uploaded file could not be inspected."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:385
+msgid ""
+"The file does not contain a Yamaha COM-ESEQ signature. Directory index files "
+"such as PIANODIR.FIL are not songs and cannot be converted."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:388
+msgid "The file does not contain a Standard MIDI MThd header."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:479
+msgid "The file is larger than this website allows."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:481
+msgid "The upload was interrupted before the file finished transferring."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:483
+msgid "No file was selected."
+msgstr ""
+
+#: includes/class-aps-emc-request-handler.php:485
+msgid "The server could not accept this upload."
+msgstr ""

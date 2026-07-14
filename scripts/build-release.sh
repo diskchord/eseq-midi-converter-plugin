@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$ROOT"
+
+PLUGIN_VERSION=$(awk -F': +' '/^[[:space:]]*\* Version:/{ print $2; exit }' eseq-midi-converter.php)
+CONSTANT_VERSION=$(sed -n "s/^define( 'APS_EMC_VERSION', '\([^']*\)' );$/\1/p" eseq-midi-converter.php)
+STABLE_VERSION=$(awk -F': +' '/^Stable tag:/{ print $2; exit }' readme.txt)
+
+if [[ -z "$PLUGIN_VERSION" || "$PLUGIN_VERSION" != "$CONSTANT_VERSION" || "$PLUGIN_VERSION" != "$STABLE_VERSION" ]]; then
+	echo "Version mismatch: header=${PLUGIN_VERSION:-missing}, constant=${CONSTANT_VERSION:-missing}, stable=${STABLE_VERSION:-missing}" >&2
+	exit 1
+fi
+
+php tests/test-converter.php
+php tests/test-wordpress-integration.php
+find . -name '*.php' -not -path './dist/*' -print0 | xargs -0 -n1 php -l
+node --check assets/js/converter.js
+
+STAGE=$(mktemp -d "${TMPDIR:-/tmp}/eseq-midi-converter-release.XXXXXX")
+cleanup() {
+	rm -rf "$STAGE"
+}
+trap cleanup EXIT
+
+PACKAGE_DIR="$STAGE/eseq-midi-converter"
+ARCHIVE="dist/eseq-midi-converter-${PLUGIN_VERSION}.zip"
+mkdir -p "$PACKAGE_DIR" dist
+
+rsync -a --exclude-from=.distignore ./ "$PACKAGE_DIR/"
+find "$PACKAGE_DIR" -type d -exec chmod 0755 {} +
+find "$PACKAGE_DIR" -type f -exec chmod 0644 {} +
+
+if GIT_EPOCH=$(git log -1 --format=%ct 2>/dev/null); then
+	SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$GIT_EPOCH}
+else
+	SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(date +%s)}
+fi
+find "$PACKAGE_DIR" -exec touch -d "@${SOURCE_DATE_EPOCH}" {} +
+
+rm -f dist/eseq-midi-converter-*.zip dist/SHA256SUMS
+(
+	cd "$STAGE"
+	zip -X -q -r "$ROOT/$ARCHIVE" eseq-midi-converter
+)
+
+unzip -t "$ARCHIVE"
+if unzip -Z1 "$ARCHIVE" | grep -Eq '(^|/)(tests|docs|scripts|dist|\.github)(/|$)|(^|/)(README\.md|CHANGELOG\.md|CONTRIBUTING\.md|SECURITY\.md|\.distignore|\.gitignore|\.gitattributes)$'; then
+	echo 'Development-only file found in release archive.' >&2
+	exit 1
+fi
+
+(
+	cd dist
+	sha256sum "$(basename "$ARCHIVE")" > SHA256SUMS
+)
+
+echo "Built $ARCHIVE"
+cat dist/SHA256SUMS
