@@ -8,7 +8,7 @@ Thank you for helping improve E-SEQ MIDI Converter.
 - Do not upload copyrighted PianoSoft disks, commercial MIDI libraries, proprietary firmware, private customer files, or other material you do not have the right to share.
 - Test conversion changes in both directions and preserve existing bounded-parser protections.
 - Treat malformed uploads as untrusted input. New parsing paths need explicit size, count, offset, and length bounds.
-- Keep uploads stateless. A contribution must not add Media Library attachments or retained file storage without an explicit privacy and security review.
+- Keep uploads stateless. A contribution must not add persistent file storage without an explicit privacy and security review.
 - Use third-party names only to identify compatibility; do not imply affiliation or endorsement.
 
 ## Local setup

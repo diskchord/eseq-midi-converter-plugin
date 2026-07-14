@@ -4,7 +4,7 @@ E-SEQ MIDI Converter is a public-facing WordPress plugin that converts batches o
 
 ![E-SEQ MIDI Converter interface](docs/converter-interface.png)
 
-The plugin performs each conversion in one stateless request, returns the result directly to the browser, and does not create WordPress Media Library attachments. No Python runtime, shell command, Composer dependency, or external conversion service is required.
+The plugin performs each conversion in one stateless request, returns the result directly to the browser, and does not retain uploaded or converted files. No Python runtime, shell command, Composer dependency, or external conversion service is required.
 
 ## Features
 
@@ -19,7 +19,7 @@ The plugin performs each conversion in one stateless request, returns the result
 - Cancel, retry, remove, or download individual files without restarting the batch.
 - Download all successful results in a client-built ZIP.
 - Prepare a Disklavier-ready `.FIL` set with a generated `PIANODIR.FIL`, hardware-safe song names, and an optional disk title.
-- Keep uploads out of the Media Library and avoid retaining converted files on the server.
+- Avoid retaining uploaded or converted files on the server.
 - Use a responsive, keyboard-accessible interface styled for alexanderpeppe.com.
 - Bound file sizes, event counts, ticks, SysEx payloads, generated markers, tracks, chunks, request rates, and server concurrency.
 
@@ -162,7 +162,7 @@ For MIDI-to-E-SEQ conversion with Disklavier `.FIL` selected, **Prepare a Diskla
 
 - WordPress/PHP receives one temporary uploaded file per conversion request.
 - The plugin reads that temporary file, converts it in memory, and streams the result directly to the browser.
-- The plugin does not create posts, attachments, Media Library entries, user records, or retained output files.
+- The plugin does not create public content, user records, or retained output files.
 - PHP removes its normal temporary upload after the request lifecycle.
 - The plugin does not send file data to APS MIDI Prep Tool, alexanderpeppe.com, or any third-party conversion API.
 - A short random reference is returned for server errors. The error log receives the reference and exception message, not the uploaded file contents.

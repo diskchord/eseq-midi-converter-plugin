@@ -322,7 +322,7 @@ final class APS_EMC_Plugin {
 
 				<p class="aps-emc__privacy">
 					<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a5 5 0 0 0-5 5v3H5v12h14V10h-2V7a5 5 0 0 0-5-5Zm-3 8V7a3 3 0 1 1 6 0v3H9Zm3 3a2 2 0 0 1 1 3.73V19h-2v-2.27A2 2 0 0 1 12 13Z"/></svg>
-					<span><?php esc_html_e( 'Files are converted only for this request and are not saved to the WordPress Media Library.', 'eseq-midi-converter' ); ?></span>
+					<span><?php esc_html_e( 'Files are used only for this conversion and are not kept by this website.', 'eseq-midi-converter' ); ?></span>
 				</p>
 				<noscript><p class="aps-emc__notice"><?php esc_html_e( 'JavaScript is required to use the batch converter.', 'eseq-midi-converter' ); ?></p></noscript>
 			</div>

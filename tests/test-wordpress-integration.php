@@ -101,6 +101,7 @@ $html = $plugin->render_converter();
 integration_assert( false !== strpos( $html, 'class="aps-emc"' ), 'shortcode renders the converter root' );
 integration_assert( false !== strpos( $html, 'aria-label="Select files to convert"' ), 'file input has an accessible name' );
 integration_assert( false !== strpos( $html, 'aria-label="Overall batch progress"' ), 'overall progress has an accessible name' );
+integration_assert( false !== strpos( $html, 'Files are used only for this conversion and are not kept by this website.' ), 'privacy note uses plain public-facing language' );
 integration_assert( false !== strpos( $html, 'Download all as ZIP' ), 'batch download is a single ZIP action' );
 integration_assert( false !== strpos( $html, 'Convert E-SEQ to MIDI' ), 'direction buttons have explicit accessible labels' );
 integration_assert( false !== strpos( $html, '<details class="aps-emc__options" data-options>' ), 'advanced controls use a native Options disclosure' );

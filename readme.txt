@@ -23,7 +23,7 @@ Features:
 * Disklavier FIL and Clavinova MDA output choices.
 * A checked-by-default Disklavier-ready ZIP option for MIDI-to-FIL batches, with generated PIANODIR.FIL and an optional disk title.
 * Automatic silent-MIDI playback repair for a narrow legacy zero-volume condition, with an archival opt-out under Options.
-* Individual browser downloads and a client-built ZIP for completed batches, without creating Media Library attachments or retaining converted files.
+* Individual browser downloads and a client-built ZIP for completed batches, without retaining uploaded or converted files.
 * Native PHP conversion with no Python, shell, Composer, or external-service dependency.
 
 The conversion engine is derived from APS MIDI Prep Tool. It is an independent compatibility utility and is not affiliated with or endorsed by Yamaha or other product makers.
@@ -43,7 +43,7 @@ Optional shortcode example:
 
 = Are uploaded files stored in WordPress? =
 
-No. Each file uses PHP's temporary upload for one request and its converted result is returned directly to the browser. The plugin does not create Media Library items or retained output files.
+No. Each file uses temporary storage for one request and its converted result is returned directly to the browser. The plugin does not retain uploaded or converted files.
 
 = Does this create a complete Disklavier floppy? =
 
