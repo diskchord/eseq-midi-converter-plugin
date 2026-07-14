@@ -100,7 +100,7 @@ The Options disclosure is collapsed by default.
 
 SMF1-to-SMF0 merging, timing conversion, safe filename generation, compatible FIL padding, and clean MIDI metadata are automatic. APS MIDI Prep Tool's separate pedal normalization, binary-pedal, duplicate/stuck-pedal cleanup, and Piano Roll Vector transforms are intentionally not exposed here because they can be lossy or are unrelated to basic E-SEQ conversion.
 
-The Disklavier-ready option is shown only for `.FIL` output. It does not change individual downloads: each converted song can still be downloaded using its own row. Before conversion, use the up/down arrow buttons beside queued files to set the disk order. The generated set follows that visible order and supports no more than 60 successful songs, matching the `PIANODIR.FIL` format.
+The Disklavier-ready option is shown only for `.FIL` output. It does not change individual downloads: each converted song can still be downloaded using its own row. Before conversion, use the up/down arrow buttons beside selected files to set the disk order. The generated set follows that visible order and supports no more than 60 successful songs, matching the `PIANODIR.FIL` format.
 
 ## Automatic silent-MIDI repair
 
@@ -143,12 +143,13 @@ The plugin can generate `PIANODIR.FIL` for a MIDI-to-Disklavier-FIL output batch
 
 ## Batch progress and downloads
 
-Every queued file has its own lifecycle:
+Every selected file has its own lifecycle:
 
-1. **Queued** — waiting for an available browser slot.
-2. **Uploading** — measured from the browser's network upload progress.
-3. **Converting** — shown as indeterminate because conversion is an atomic server operation.
-4. **Ready to download**, **Failed**, or **Cancelled**.
+1. **Ready to convert** — selected, but conversion has not been started.
+2. **Queued** — after **Convert files** is pressed, waiting for an available browser slot.
+3. **Uploading** — measured from the browser's network upload progress.
+4. **Converting** — shown as indeterminate because conversion is an atomic server operation.
+5. **Ready to download**, **Failed**, or **Cancelled**.
 
 The interface never invents a conversion percentage. Successful responses are validated by status, a plugin response header, MIME type, output filename, and binary magic before a file becomes downloadable.
 

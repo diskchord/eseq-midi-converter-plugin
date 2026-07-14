@@ -51,7 +51,7 @@ For a MIDI-to-FIL output batch, it can create a coordinated ZIP containing Diskl
 
 = How does the Disklavier-ready ZIP work? =
 
-Choose MIDI to E-SEQ and leave Disklavier FIL selected. Under Options, Prepare a Disklavier-ready set is checked by default, and an optional disk/album title can be entered. The title supports up to 64 ASCII characters; unsupported characters become ?. Use the arrow buttons beside queued files to set disk order. The batch download packages up to 60 successful songs in that visible order. It gives the packaged copies unique uppercase DOS 8.3 names, updates their internal filename keys to match, and adds PIANODIR.FIL. Individual song downloads remain unchanged. The ZIP and directory are built in the browser; converted files are not uploaded again.
+Choose MIDI to E-SEQ and leave Disklavier FIL selected. Under Options, Prepare a Disklavier-ready set is checked by default, and an optional disk/album title can be entered. The title supports up to 64 ASCII characters; unsupported characters become ?. Use the arrow buttons beside selected files to set disk order. The batch download packages up to 60 successful songs in that visible order. It gives the packaged copies unique uppercase DOS 8.3 names, updates their internal filename keys to match, and adds PIANODIR.FIL. Individual song downloads remain unchanged. The ZIP and directory are built in the browser; converted files are not uploaded again.
 
 = Which MIDI files work? =
 

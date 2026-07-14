@@ -114,6 +114,7 @@
 		this.started = false;
 		this.cancelled = false;
 		this.packaging = false;
+		this.packagingTimer = 0;
 
 		this.fileInput = root.querySelector('[data-file-input]');
 		this.dropzone = root.querySelector('[data-dropzone]');
@@ -338,6 +339,7 @@
 				id: 'file-' + (++this.sequence),
 				file: file,
 				state: 'queued',
+				conversionRequested: this.started && !this.cancelled,
 				progress: 0,
 				error: '',
 				xhr: null,
@@ -408,7 +410,7 @@
 
 		var meta = createElement('div', 'aps-emc__file-meta');
 		meta.appendChild(createElement('span', '', formatBytes(item.file.size)));
-		var status = createElement('span', 'aps-emc__status', this.strings.queued);
+		var status = createElement('span', 'aps-emc__status', this.strings.readyToConvert);
 		status.setAttribute('data-item-status', '');
 		meta.appendChild(status);
 
@@ -452,7 +454,7 @@
 		var error = row.querySelector('[data-item-error]');
 		var actions = row.querySelector('[data-item-actions]');
 		var announcement = row.querySelector('[data-item-announcement]');
-		var statusText = this.strings.queued;
+		var statusText = item.conversionRequested ? this.strings.queued : this.strings.readyToConvert;
 
 		progress.classList.remove('is-indeterminate');
 		progress.setAttribute('value', String(item.progress || 0));
@@ -582,6 +584,13 @@
 		this.hideNotice();
 		this.started = true;
 		this.cancelled = false;
+		this.items.forEach(function (item) {
+			if (item.state === 'queued') {
+				item.conversionRequested = true;
+				item.lastAnnouncedState = '';
+			}
+		});
+		this.refreshAllItems();
 		this.updateUI();
 		this.pump();
 	};
@@ -612,6 +621,7 @@
 		var container = this.getContainer();
 		item.xhr = xhr;
 		item.settled = false;
+		item.conversionRequested = true;
 		item.state = 'uploading';
 		item.progress = 0;
 		item.error = '';
@@ -828,6 +838,7 @@
 		}
 		item.blob = null;
 		item.state = 'queued';
+		item.conversionRequested = true;
 		item.progress = 0;
 		item.error = '';
 		item.settled = false;
@@ -930,7 +941,15 @@
 
 		this.packaging = true;
 		this.downloadAllButton.setAttribute('aria-busy', 'true');
-		this.downloadAllButton.textContent = packageSelected ? this.strings.preparingDisklavSet : this.strings.preparingZip;
+		this.downloadAllButton.setAttribute(
+			'aria-label',
+			this.downloadAllButton.textContent + ': ' + (packageSelected ? this.strings.preparingDisklavSet : this.strings.preparingZip)
+		);
+		this.packagingTimer = window.setTimeout(function () {
+			if (self.packaging) {
+				self.downloadAllButton.classList.add('is-packaging');
+			}
+		}, 180);
 		this.updateUI();
 		task.then(function (archive) {
 			var url = URL.createObjectURL(archive);
@@ -948,7 +967,11 @@
 			self.showNotice(packageSelected ? self.strings.disklavPackageError : self.strings.zipError);
 		}).then(function () {
 			self.packaging = false;
+			window.clearTimeout(self.packagingTimer);
+			self.packagingTimer = 0;
+			self.downloadAllButton.classList.remove('is-packaging');
 			self.downloadAllButton.removeAttribute('aria-busy');
+			self.downloadAllButton.removeAttribute('aria-label');
 			self.updateUI();
 		});
 	};

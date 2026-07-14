@@ -161,6 +161,7 @@ final class APS_EMC_Plugin {
 				'chooseMidi'             => __( 'Choose MIDI files', 'eseq-midi-converter' ),
 				'dropEseq'               => __( 'Drop .FIL, .MDA, .ESQ, or .ESEQ files here', 'eseq-midi-converter' ),
 				'dropMidi'               => __( 'Drop .MID or .MIDI files here', 'eseq-midi-converter' ),
+				'readyToConvert'         => __( 'Ready to convert', 'eseq-midi-converter' ),
 				'queued'                 => __( 'Queued', 'eseq-midi-converter' ),
 				'uploading'              => __( 'Uploading', 'eseq-midi-converter' ),
 				'converting'             => __( 'Converting', 'eseq-midi-converter' ),
@@ -260,7 +261,7 @@ final class APS_EMC_Plugin {
 								<input type="checkbox" data-include-pianodir aria-describedby="<?php echo esc_attr( $instance_id ); ?>-pianodir-help" checked>
 								<span>
 									<strong><?php esc_html_e( 'Prepare a Disklavier-ready set', 'eseq-midi-converter' ); ?></strong>
-									<small><?php esc_html_e( 'Includes PIANODIR.FIL and hardware-safe .FIL filenames. Use the arrow buttons beside queued files to set disk order.', 'eseq-midi-converter' ); ?></small>
+									<small><?php esc_html_e( 'Includes PIANODIR.FIL and hardware-safe .FIL filenames. Use the arrow buttons beside selected files to set disk order.', 'eseq-midi-converter' ); ?></small>
 								</span>
 							</label>
 							<div class="aps-emc__pianodir-metadata" data-pianodir-metadata>

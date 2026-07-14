@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: E-SEQ MIDI Converter 1.2.0\n"
 "Report-Msgid-Bugs-To: https://www.alexanderpeppe.com/contact/\n"
-"POT-Creation-Date: 2026-07-13 21:44-0400\n"
+"POT-Creation-Date: 2026-07-13 21:47-0400\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -42,294 +42,298 @@ msgid "Drop .MID or .MIDI files here"
 msgstr ""
 
 #: includes/class-aps-emc-plugin.php:164
-msgid "Queued"
+msgid "Ready to convert"
 msgstr ""
 
 #: includes/class-aps-emc-plugin.php:165
-msgid "Uploading"
+msgid "Queued"
 msgstr ""
 
 #: includes/class-aps-emc-plugin.php:166
-msgid "Converting"
+msgid "Uploading"
 msgstr ""
 
 #: includes/class-aps-emc-plugin.php:167
-msgid "Ready to download"
+msgid "Converting"
 msgstr ""
 
 #: includes/class-aps-emc-plugin.php:168
-msgid "Conversion failed"
+msgid "Ready to download"
 msgstr ""
 
 #: includes/class-aps-emc-plugin.php:169
-msgid "Cancelled"
+msgid "Conversion failed"
 msgstr ""
 
 #: includes/class-aps-emc-plugin.php:170
+msgid "Cancelled"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:171
 msgid "Download"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:171 includes/class-aps-emc-plugin.php:319
+#: includes/class-aps-emc-plugin.php:172 includes/class-aps-emc-plugin.php:320
 msgid "Download all as ZIP"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:172
+#: includes/class-aps-emc-plugin.php:173
 msgid "Download Disklavier set (.ZIP)"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:173
+#: includes/class-aps-emc-plugin.php:174
 msgid "Retry"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:174
+#: includes/class-aps-emc-plugin.php:175
 msgid "Remove"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:175
+#: includes/class-aps-emc-plugin.php:176
 msgid "Move up"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:176
+#: includes/class-aps-emc-plugin.php:177
 msgid "Move down"
 msgstr ""
 
 #. translators: 1: current disk-order position, 2: total song count.
-#: includes/class-aps-emc-plugin.php:178
+#: includes/class-aps-emc-plugin.php:179
 #, php-format
 msgid "Moved to position %1$d of %2$d."
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:179
+#: includes/class-aps-emc-plugin.php:180
 msgid "Only .FIL, .MDA, .ESQ, and .ESEQ files can be added in this direction."
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:180
+#: includes/class-aps-emc-plugin.php:181
 msgid "Only .MID and .MIDI files can be added in this direction."
 msgstr ""
 
 #. translators: %d: maximum batch file count.
-#: includes/class-aps-emc-plugin.php:183
+#: includes/class-aps-emc-plugin.php:184
 #, php-format
 msgid "You can add up to %d files in one batch."
 msgstr ""
 
 #. translators: %s: maximum file size.
-#: includes/class-aps-emc-plugin.php:188
+#: includes/class-aps-emc-plugin.php:189
 #, php-format
 msgid "Each file must be %s or smaller."
 msgstr ""
 
 #. translators: %s: maximum selected batch size.
-#: includes/class-aps-emc-plugin.php:193
+#: includes/class-aps-emc-plugin.php:194
 #, php-format
 msgid "The selected batch must be %s or smaller."
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:196
+#: includes/class-aps-emc-plugin.php:197
 msgid "The connection was interrupted. Try this file again."
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:197
+#: includes/class-aps-emc-plugin.php:198
 msgid "The conversion took too long for this server. Try the file again."
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:198
+#: includes/class-aps-emc-plugin.php:199
 msgid "The server could not convert this file."
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:199
+#: includes/class-aps-emc-plugin.php:200
 msgid ""
 "Changing direction will clear the files currently in this batch. Continue?"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:200
+#: includes/class-aps-emc-plugin.php:201
 msgid "Add at least one file before starting conversion."
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:201
+#: includes/class-aps-emc-plugin.php:202
 #, php-format
 msgid "%1$d of %2$d finished"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:202
+#: includes/class-aps-emc-plugin.php:203
 msgid "Preparing ZIP…"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:203
+#: includes/class-aps-emc-plugin.php:204
 msgid "Preparing Disklavier set…"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:204
+#: includes/class-aps-emc-plugin.php:205
 msgid ""
 "The completed files could not be packaged. Download them individually "
 "instead."
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:205
+#: includes/class-aps-emc-plugin.php:206
 msgid ""
 "The Disklavier set could not be prepared. Download the .FIL files "
 "individually instead."
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:206
+#: includes/class-aps-emc-plugin.php:207
 msgid ""
 "PIANODIR.FIL supports up to 60 songs. Remove some files or create more than "
 "one set."
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:207
+#: includes/class-aps-emc-plugin.php:208
 msgid ""
 "Some files are not ready. Create a Disklavier set using only the "
 "successfully converted .FIL files?"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:231
+#: includes/class-aps-emc-plugin.php:232
 msgid "Conversion direction"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:232
+#: includes/class-aps-emc-plugin.php:233
 msgid "Convert E-SEQ to MIDI"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:235
+#: includes/class-aps-emc-plugin.php:236
 msgid "Convert MIDI to E-SEQ"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:242
+#: includes/class-aps-emc-plugin.php:243
 msgid "Options"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:243
+#: includes/class-aps-emc-plugin.php:244
 msgid "Conversion settings"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:247
+#: includes/class-aps-emc-plugin.php:248
 msgid "E-SEQ output format"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:250
+#: includes/class-aps-emc-plugin.php:251
 msgid "Disklavier .FIL"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:250
+#: includes/class-aps-emc-plugin.php:251
 msgid "For classic Yamaha Disklavier systems"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:254
+#: includes/class-aps-emc-plugin.php:255
 msgid "Clavinova .MDA"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:254
+#: includes/class-aps-emc-plugin.php:255
 msgid "For compatible Clavinova and CVP systems"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:262
+#: includes/class-aps-emc-plugin.php:263
 msgid "Prepare a Disklavier-ready set"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:263
+#: includes/class-aps-emc-plugin.php:264
 msgid ""
 "Includes PIANODIR.FIL and hardware-safe .FIL filenames. Use the arrow "
-"buttons beside queued files to set disk order."
-msgstr ""
-
-#: includes/class-aps-emc-plugin.php:268
-msgid "Disk/album title"
+"buttons beside selected files to set disk order."
 msgstr ""
 
 #: includes/class-aps-emc-plugin.php:269
+msgid "Disk/album title"
+msgstr ""
+
+#: includes/class-aps-emc-plugin.php:270
 msgid "Optional · 64 ASCII characters"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:272
+#: includes/class-aps-emc-plugin.php:273
 msgid ""
 "The download is a ZIP file set for copying to Disklavier media, not a "
 "formatted floppy-disk image."
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:278
+#: includes/class-aps-emc-plugin.php:279
 msgid "Repair silent MIDI playback automatically"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:278
+#: includes/class-aps-emc-plugin.php:279
 msgid ""
 "Repairs an unrestored early channel-volume (CC7) zero when notes follow. "
 "Turn this off only to preserve the original controller data exactly."
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:284
+#: includes/class-aps-emc-plugin.php:285
 msgid "Select files to convert"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:287
+#: includes/class-aps-emc-plugin.php:288
 msgid "or"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:288
+#: includes/class-aps-emc-plugin.php:289
 msgid "Choose files"
 msgstr ""
 
 #. translators: 1: file count, 2: per-file size, 3: total batch size.
-#: includes/class-aps-emc-plugin.php:294
+#: includes/class-aps-emc-plugin.php:295
 #, php-format
 msgid "Up to %1$d files · %2$s each · %3$s per batch"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:309
+#: includes/class-aps-emc-plugin.php:310
 msgid "Your files"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:312
+#: includes/class-aps-emc-plugin.php:313
 msgid "Clear all"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:314
+#: includes/class-aps-emc-plugin.php:315
 msgid "Overall batch progress"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:317
+#: includes/class-aps-emc-plugin.php:318
 msgid "Convert files"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:318
+#: includes/class-aps-emc-plugin.php:319
 msgid "Cancel remaining"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:325
+#: includes/class-aps-emc-plugin.php:326
 msgid ""
 "Files are used only for this conversion and are not kept by this website."
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:327
+#: includes/class-aps-emc-plugin.php:328
 msgid "JavaScript is required to use the batch converter."
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:341 includes/class-aps-emc-plugin.php:342
-#: includes/class-aps-emc-plugin.php:357
+#: includes/class-aps-emc-plugin.php:342 includes/class-aps-emc-plugin.php:343
+#: includes/class-aps-emc-plugin.php:358
 msgid "E-SEQ MIDI Converter"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:358
+#: includes/class-aps-emc-plugin.php:359
 msgid "Add the converter to any page or post with this shortcode:"
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:360
+#: includes/class-aps-emc-plugin.php:361
 msgid "Optional shortcode settings"
 msgstr ""
 
 #. translators: %s: server upload limit.
-#: includes/class-aps-emc-plugin.php:367
+#: includes/class-aps-emc-plugin.php:368
 #, php-format
 msgid "Current per-file upload limit: %s."
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:373
+#: includes/class-aps-emc-plugin.php:374
 msgid ""
 "Supported input: Yamaha E-SEQ .FIL/.MDA/.ESQ/.ESEQ and Standard MIDI format "
 "0 or 1. MIDI format 2 and SMPTE-timed files are not supported."
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:374
+#: includes/class-aps-emc-plugin.php:375
 msgid ""
 "Silent-MIDI playback repair is automatic for E-SEQ-to-MIDI conversion. "
 "Visitors can open Options to disable it for exact controller preservation or "
@@ -337,7 +341,7 @@ msgid ""
 "downloaded as a Disklavier-ready ZIP set with PIANODIR.FIL."
 msgstr ""
 
-#: includes/class-aps-emc-plugin.php:388
+#: includes/class-aps-emc-plugin.php:389
 msgid "Setup"
 msgstr ""
 

@@ -443,6 +443,44 @@
 	background: #044c1e;
 }
 
+.aps-emc [data-download-all] {
+	position: relative;
+	padding-right: 2.65rem;
+}
+
+.aps-emc [data-download-all]::after {
+	position: absolute;
+	top: 50%;
+	right: 1rem;
+	width: 13px;
+	height: 13px;
+	border: 2px solid currentcolor;
+	border-right-color: transparent;
+	border-radius: 50%;
+	content: "";
+	opacity: 0;
+	transform: translateY(-50%);
+}
+
+.aps-emc [data-download-all].is-packaging::after {
+	opacity: 1;
+	animation: aps-emc-spin 700ms linear infinite;
+}
+
+.aps-emc__button--download[aria-busy="true"]:disabled {
+	opacity: 1;
+}
+
+@keyframes aps-emc-spin {
+	from {
+		transform: translateY(-50%) rotate(0deg);
+	}
+
+	to {
+		transform: translateY(-50%) rotate(360deg);
+	}
+}
+
 .aps-emc button:focus-visible,
 .aps-emc input:focus-visible,
 .aps-emc summary:focus-visible,
@@ -793,6 +831,10 @@
 	.aps-emc__dropzone,
 	.aps-emc__options-summary::after {
 		transition: none;
+	}
+
+	.aps-emc [data-download-all].is-packaging::after {
+		animation: none;
 	}
 }
 

@@ -19,6 +19,8 @@ All notable changes to E-SEQ MIDI Converter are documented here. The project fol
 - Package assembly snapshots and processes successful conversion results in the browser without re-uploading them or retaining a server-side archive.
 - Disklavier packaging patches FIL headers with Blob slices so full song buffers are read only one at a time while the ZIP is assembled.
 - Continuous integration now builds and inspects the distributable WordPress ZIP in addition to testing the source tree.
+- Selected files show **Ready to convert** until conversion starts; **Queued** is reserved for files waiting after the convert action.
+- Batch-download labels remain visually stable while a non-shifting busy indicator reports package preparation.
 
 ### Documentation
 

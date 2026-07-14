@@ -133,6 +133,7 @@ integration_assert( ! isset( $config['requestToken'] ), 'cacheable shortcode mar
 integration_assert( 'eseq-midi-conversions.zip' === $config['archiveName'], 'shortcode configures the ZIP filename' );
 integration_assert( 'disklavier-eseq-set.zip' === $config['disklavArchiveName'], 'shortcode configures the Disklavier set filename' );
 integration_assert( 'Download Disklavier set (.ZIP)' === $config['strings']['downloadDisklavSet'], 'shortcode localizes the Disklavier set action' );
+integration_assert( 'Ready to convert' === $config['strings']['readyToConvert'], 'shortcode distinguishes selected files from the conversion queue' );
 integration_assert( false !== strpos( $config['strings']['partialDisklavConfirm'], 'only the successfully converted' ), 'shortcode localizes partial-set confirmation' );
 integration_assert( 'Moved to position %1$d of %2$d.' === $config['strings']['movedPosition'], 'shortcode localizes queue-order announcements' );
 
