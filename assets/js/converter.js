@@ -113,6 +113,7 @@
 		this.running = 0;
 		this.started = false;
 		this.cancelled = false;
+		this.packaging = false;
 
 		this.fileInput = root.querySelector('[data-file-input]');
 		this.dropzone = root.querySelector('[data-dropzone]');
@@ -121,6 +122,11 @@
 		this.formatOptions = root.querySelector('[data-format-options]');
 		this.playbackOption = root.querySelector('[data-playback-option]');
 		this.playbackFix = root.querySelector('[data-playback-fix]');
+		this.pianodirOptions = root.querySelector('[data-pianodir-options]');
+		this.includePianodir = root.querySelector('[data-include-pianodir]');
+		this.pianodirMetadata = root.querySelector('[data-pianodir-metadata]');
+		this.diskTitle = root.querySelector('[data-disk-title]');
+		this.disklavPackage = window.APS_EMC_DisklavPackage || null;
 		this.notice = root.querySelector('[data-notice]');
 		this.batch = root.querySelector('[data-batch]');
 		this.files = root.querySelector('[data-files]');
@@ -153,7 +159,9 @@
 			self.dropzone.addEventListener(eventName, function (event) {
 				event.preventDefault();
 				event.stopPropagation();
-				self.dropzone.classList.add('is-dragover');
+				if (!self.packaging) {
+					self.dropzone.classList.add('is-dragover');
+				}
 			});
 		});
 
@@ -166,7 +174,7 @@
 		});
 
 		this.dropzone.addEventListener('drop', function (event) {
-			if (event.dataTransfer && event.dataTransfer.files) {
+			if (!self.packaging && event.dataTransfer && event.dataTransfer.files) {
 				self.addFiles(event.dataTransfer.files);
 			}
 		});
@@ -193,6 +201,22 @@
 			self.downloadAll();
 		});
 
+		Array.prototype.forEach.call(this.formatOptions.querySelectorAll('input[type="radio"]'), function (input) {
+			input.addEventListener('change', function () {
+				self.syncPackageOptions();
+				self.refreshAllItems();
+				self.updateUI();
+			});
+		});
+
+		if (this.includePianodir) {
+			this.includePianodir.addEventListener('change', function () {
+				self.syncPackageOptions();
+				self.refreshAllItems();
+				self.updateUI();
+			});
+		}
+
 		this.files.addEventListener('click', function (event) {
 			var button = event.target.closest('[data-item-action]');
 			if (!button || !self.files.contains(button)) {
@@ -200,6 +224,9 @@
 			}
 			var item = self.findItem(button.getAttribute('data-item-id'));
 			if (!item) {
+				return;
+			}
+			if (self.packaging && button.getAttribute('data-item-action') !== 'download') {
 				return;
 			}
 			switch (button.getAttribute('data-item-action')) {
@@ -211,6 +238,12 @@
 					break;
 				case 'remove':
 					self.removeItem(item);
+					break;
+				case 'move-up':
+					self.moveItem(item, -1);
+					break;
+				case 'move-down':
+					self.moveItem(item, 1);
 					break;
 			}
 		});
@@ -250,9 +283,32 @@
 		this.dropTitle.textContent = toMidi ? this.strings.dropEseq : this.strings.dropMidi;
 		this.formatOptions.hidden = toMidi;
 		this.playbackOption.hidden = !toMidi;
+		this.syncPackageOptions();
+		this.refreshAllItems();
+		this.updateUI();
+	};
+
+	Converter.prototype.syncPackageOptions = function () {
+		var eligible = this.direction === 'midi-to-eseq' && this.getContainer() === 'fil';
+		if (this.pianodirOptions) {
+			this.pianodirOptions.hidden = !eligible;
+		}
+		if (this.pianodirMetadata) {
+			this.pianodirMetadata.hidden = !eligible || !this.includePianodir || !this.includePianodir.checked;
+		}
+	};
+
+	Converter.prototype.isDisklavPackageSelected = function () {
+		return this.direction === 'midi-to-eseq'
+			&& this.getContainer() === 'fil'
+			&& this.includePianodir
+			&& this.includePianodir.checked;
 	};
 
 	Converter.prototype.addFiles = function (fileList) {
+		if (this.packaging) {
+			return;
+		}
 		var incoming = Array.prototype.slice.call(fileList || []);
 		var totalBytes = this.items.reduce(function (sum, item) {
 			return sum + item.file.size;
@@ -288,6 +344,7 @@
 				objectUrl: '',
 				blob: null,
 				outputName: this.predictedOutputName(file.name),
+				outputContainer: '',
 				removed: false,
 				settled: false,
 				lastAnnouncedState: '',
@@ -307,6 +364,7 @@
 			this.hideNotice();
 		}
 
+		this.refreshAllItems();
 		this.updateUI();
 		if (this.started && !this.cancelled) {
 			this.pump();
@@ -338,6 +396,7 @@
 		var row = createElement('article', 'aps-emc__file');
 		row.setAttribute('data-state', item.state);
 		row.setAttribute('data-item-row', item.id);
+		row.setAttribute('tabindex', '-1');
 
 		var content = createElement('div', 'aps-emc__file-content');
 		var heading = createElement('div', 'aps-emc__file-heading');
@@ -436,6 +495,19 @@
 		if (item.state === 'failed' || item.state === 'cancelled') {
 			actions.appendChild(this.itemButton(item, 'retry', this.strings.retry, 'aps-emc__item-button'));
 		}
+		if (item.state === 'queued' && this.isDisklavPackageSelected()) {
+			var itemIndex = this.items.indexOf(item);
+			var moveUp = this.itemButton(item, 'move-up', '↑', 'aps-emc__item-button aps-emc__item-button--order');
+			var moveDown = this.itemButton(item, 'move-down', '↓', 'aps-emc__item-button aps-emc__item-button--order');
+			moveUp.setAttribute('aria-label', this.strings.moveUp + ': ' + item.file.name);
+			moveDown.setAttribute('aria-label', this.strings.moveDown + ': ' + item.file.name);
+			moveUp.title = this.strings.moveUp;
+			moveDown.title = this.strings.moveDown;
+			moveUp.disabled = itemIndex <= 0;
+			moveDown.disabled = itemIndex < 0 || itemIndex >= this.items.length - 1;
+			actions.appendChild(moveUp);
+			actions.appendChild(moveDown);
+		}
 		if (item.state !== 'uploading' && item.state !== 'converting') {
 			actions.appendChild(this.itemButton(item, 'remove', this.strings.remove, 'aps-emc__item-button aps-emc__item-button--muted'));
 		}
@@ -448,6 +520,55 @@
 		button.setAttribute('data-item-id', item.id);
 		button.setAttribute('aria-label', label + ': ' + item.file.name);
 		return button;
+	};
+
+	Converter.prototype.refreshAllItems = function () {
+		this.items.forEach(function (item) {
+			this.refreshItem(item);
+		}, this);
+	};
+
+	Converter.prototype.syncMoveButtons = function (locked) {
+		this.items.forEach(function (item, index) {
+			var moveUp = item.row && item.row.querySelector('[data-item-action="move-up"]');
+			var moveDown = item.row && item.row.querySelector('[data-item-action="move-down"]');
+			if (moveUp) {
+				moveUp.disabled = Boolean(locked) || index === 0;
+			}
+			if (moveDown) {
+				moveDown.disabled = Boolean(locked) || index === this.items.length - 1;
+			}
+		}, this);
+	};
+
+	Converter.prototype.moveItem = function (item, delta) {
+		if (!this.isDisklavPackageSelected() || this.items.some(function (candidate) { return candidate.state !== 'queued'; })) {
+			return;
+		}
+		var from = this.items.indexOf(item);
+		var to = from + delta;
+		if (from < 0 || to < 0 || to >= this.items.length) {
+			return;
+		}
+		var focusedAction = document.activeElement && document.activeElement.getAttribute
+			? document.activeElement.getAttribute('data-item-action')
+			: '';
+		this.items.splice(from, 1);
+		this.items.splice(to, 0, item);
+		this.items.forEach(function (candidate) {
+			this.files.appendChild(candidate.row);
+		}, this);
+		this.syncMoveButtons(false);
+		var announcement = item.row.querySelector('[data-item-announcement]');
+		if (announcement) {
+			announcement.textContent = item.file.name + ': ' + replaceNumberedPlaceholders(this.strings.movedPosition, to + 1, this.items.length);
+		}
+		var focusTarget = focusedAction ? item.row.querySelector('[data-item-action="' + focusedAction + '"]') : null;
+		if (focusTarget && !focusTarget.disabled) {
+			focusTarget.focus();
+		} else if (focusedAction) {
+			item.row.focus();
+		}
 	};
 
 	Converter.prototype.startBatch = function () {
@@ -488,19 +609,21 @@
 		var self = this;
 		var xhr = new XMLHttpRequest();
 		var form = new FormData();
+		var container = this.getContainer();
 		item.xhr = xhr;
 		item.settled = false;
 		item.state = 'uploading';
 		item.progress = 0;
 		item.error = '';
 		item.outputName = this.predictedOutputName(item.file.name);
+		item.outputContainer = this.direction === 'midi-to-eseq' ? container : '';
 		this.running += 1;
 		this.refreshItem(item);
 		this.updateUI();
 
 		form.append('action', this.config.action);
 		form.append('direction', this.direction);
-		form.append('container', this.getContainer());
+		form.append('container', container);
 		if (this.direction === 'eseq-to-midi') {
 			form.append('playback_fix', this.playbackFix && this.playbackFix.checked ? '1' : '0');
 		}
@@ -731,6 +854,7 @@
 		this.items = this.items.filter(function (candidate) {
 			return candidate !== item;
 		});
+		this.refreshAllItems();
 		this.updateUI();
 	};
 
@@ -773,52 +897,116 @@
 		var completed = this.items.filter(function (item) {
 			return item.state === 'ready' && item.blob;
 		});
-		if (!completed.length || this.downloadAllButton.disabled) {
+		if (!completed.length || this.downloadAllButton.disabled || this.packaging) {
 			return;
 		}
-		var originalLabel = this.downloadAllButton.textContent;
-		this.downloadAllButton.disabled = true;
+
+		var packageSelected = this.isDisklavPackageSelected() && completed.every(function (item) {
+			return item.outputContainer === 'fil';
+		});
+		if (packageSelected && (this.running > 0 || this.items.some(function (item) { return item.state === 'queued'; }))) {
+			return;
+		}
+		if (packageSelected && completed.length > 60) {
+			this.showNotice(this.strings.disklavTooMany);
+			return;
+		}
+		if (packageSelected && this.items.some(function (item) { return item.state !== 'ready'; }) && !window.confirm(this.strings.partialDisklavConfirm)) {
+			return;
+		}
+		if (packageSelected && !this.disklavPackage) {
+			this.showNotice(this.strings.disklavPackageError);
+			return;
+		}
+
+		this.hideNotice();
+		var snapshot = completed.map(function (item) {
+			return { name: item.outputName, blob: item.blob };
+		});
+		var diskTitle = this.diskTitle ? this.diskTitle.value : '';
+		var task = packageSelected
+			? this.buildDisklavSet(snapshot, diskTitle)
+			: this.buildZipEntries(snapshot);
+
+		this.packaging = true;
 		this.downloadAllButton.setAttribute('aria-busy', 'true');
-		this.downloadAllButton.textContent = this.strings.preparingZip;
-		this.buildZip(completed).then(function (archive) {
+		this.downloadAllButton.textContent = packageSelected ? this.strings.preparingDisklavSet : this.strings.preparingZip;
+		this.updateUI();
+		task.then(function (archive) {
 			var url = URL.createObjectURL(archive);
 			var anchor = document.createElement('a');
 			anchor.href = url;
-			anchor.download = self.config.archiveName || 'eseq-midi-conversions.zip';
+			anchor.download = packageSelected
+				? (self.config.disklavArchiveName || 'disklavier-eseq-set.zip')
+				: (self.config.archiveName || 'eseq-midi-conversions.zip');
 			anchor.style.display = 'none';
 			document.body.appendChild(anchor);
 			anchor.click();
 			anchor.remove();
 			window.setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
-			self.downloadAllButton.disabled = false;
-			self.downloadAllButton.removeAttribute('aria-busy');
-			self.downloadAllButton.textContent = originalLabel;
 		}).catch(function () {
-			self.showNotice(self.strings.zipError);
-			self.downloadAllButton.disabled = false;
+			self.showNotice(packageSelected ? self.strings.disklavPackageError : self.strings.zipError);
+		}).then(function () {
+			self.packaging = false;
 			self.downloadAllButton.removeAttribute('aria-busy');
-			self.downloadAllButton.textContent = originalLabel;
+			self.updateUI();
 		});
 	};
 
-	Converter.prototype.buildZip = function (items) {
+	Converter.prototype.buildDisklavSet = function (entries, diskTitle) {
+		var self = this;
+		var headerSongs = [];
+		var chain = Promise.resolve();
+		entries.forEach(function (entry) {
+			chain = chain.then(function () {
+				return entry.blob.slice(0, 0x77).arrayBuffer();
+			}).then(function (buffer) {
+				headerSongs.push({ name: entry.name, bytes: new Uint8Array(buffer) });
+			});
+		});
+		return chain.then(function () {
+			var result = self.disklavPackage.buildPackage(headerSongs, { diskTitle: diskTitle });
+			var packageEntries = [{ name: 'PIANODIR.FIL', bytes: result.pianodir }];
+			result.songs.forEach(function (song, index) {
+				var source = entries[index].blob;
+				var patchedHeader = song.bytes.slice(0x27, 0x33);
+				packageEntries.push({
+					name: song.name,
+					blob: new Blob(
+						[source.slice(0, 0x27), patchedHeader, source.slice(0x33)],
+						{ type: source.type || 'application/octet-stream' }
+					)
+				});
+			});
+			headerSongs.length = 0;
+			return self.buildZipEntries(packageEntries);
+		});
+	};
+
+	Converter.prototype.buildZipEntries = function (sourceEntries) {
 		var parts = [];
-		var entries = [];
+		var centralEntries = [];
 		var usedNames = {};
 		var offset = 0;
 		var stamp = zipDateTime(new Date());
 		var chain = Promise.resolve();
 
-		items.forEach(function (item) {
+		sourceEntries.forEach(function (source) {
 			chain = chain.then(function () {
-				return item.blob.arrayBuffer();
-			}).then(function (buffer) {
-				var bytes = new Uint8Array(buffer);
-				var name = uniqueArchiveName(item.outputName, usedNames);
+				if (source.bytes) {
+					var sourceBytes = source.bytes instanceof Uint8Array ? source.bytes : new Uint8Array(source.bytes);
+					return { bytes: sourceBytes, payload: sourceBytes };
+				}
+				return source.blob.arrayBuffer().then(function (buffer) {
+					return { bytes: new Uint8Array(buffer), payload: source.blob };
+				});
+			}).then(function (data) {
+				var bytes = data.bytes;
+				var name = uniqueArchiveName(source.name, usedNames);
 				var nameBytes = utf8Bytes(name);
 				var entry = {
 					crc: crc32(bytes),
-					size: item.blob.size,
+					size: bytes.length,
 					name: nameBytes,
 					offset: offset
 				};
@@ -835,16 +1023,16 @@
 				view.setUint32(22, entry.size, true);
 				view.setUint16(26, nameBytes.length, true);
 				view.setUint16(28, 0, true);
-				parts.push(local, nameBytes, item.blob);
-				offset += local.length + nameBytes.length + item.blob.size;
-				entries.push(entry);
+				parts.push(local, nameBytes, data.payload);
+				offset += local.length + nameBytes.length + entry.size;
+				centralEntries.push(entry);
 			});
 		});
 
 		return chain.then(function () {
 			var centralOffset = offset;
 			var centralSize = 0;
-			entries.forEach(function (entry) {
+			centralEntries.forEach(function (entry) {
 				var central = new Uint8Array(46);
 				var view = new DataView(central.buffer);
 				view.setUint32(0, 0x02014B50, true);
@@ -873,8 +1061,8 @@
 			endView.setUint32(0, 0x06054B50, true);
 			endView.setUint16(4, 0, true);
 			endView.setUint16(6, 0, true);
-			endView.setUint16(8, entries.length, true);
-			endView.setUint16(10, entries.length, true);
+			endView.setUint16(8, centralEntries.length, true);
+			endView.setUint16(10, centralEntries.length, true);
 			endView.setUint32(12, centralSize, true);
 			endView.setUint32(16, centralOffset, true);
 			endView.setUint16(20, 0, true);
@@ -911,22 +1099,47 @@
 			return item.state === 'queued';
 		});
 		var active = this.running > 0 || (this.started && hasQueued);
+		var hasConverted = this.items.some(function (item) {
+			return item.state !== 'queued';
+		});
+		var conversionLocked = active || hasConverted || this.packaging;
+		var packageSelected = this.isDisklavPackageSelected();
 
 		this.batch.hidden = total === 0;
 		this.batchStatus.textContent = replaceNumberedPlaceholders(this.strings.batchProgress, finished, total);
 		this.overallProgress.value = total ? Math.round((finished / total) * 100) : 0;
 		this.convertButton.hidden = active || !hasQueued;
 		this.cancelButton.hidden = !active;
-		this.downloadAllButton.hidden = ready === 0;
-		this.clearButton.disabled = active;
+		this.downloadAllButton.hidden = ready === 0 || (packageSelected && (active || hasQueued));
+		this.downloadAllButton.disabled = this.packaging;
+		if (!this.packaging) {
+			this.downloadAllButton.textContent = packageSelected ? this.strings.downloadDisklavSet : this.strings.downloadAll;
+		}
+		this.clearButton.disabled = active || this.packaging;
+		this.fileInput.disabled = this.packaging;
+		this.chooseButton.disabled = this.packaging;
+		this.dropzone.classList.toggle('is-disabled', this.packaging);
 		this.directionButtons.forEach(function (button) {
-			button.disabled = active;
-		});
+			button.disabled = active || this.packaging;
+		}, this);
+		this.syncMoveButtons(conversionLocked);
+		Array.prototype.forEach.call(this.root.querySelectorAll('[data-item-action]'), function (button) {
+			var action = button.getAttribute('data-item-action');
+			if (action !== 'download' && action !== 'move-up' && action !== 'move-down') {
+				button.disabled = this.packaging;
+			}
+		}, this);
 		Array.prototype.forEach.call(this.formatOptions.querySelectorAll('input'), function (input) {
-			input.disabled = active;
+			input.disabled = conversionLocked;
 		});
 		if (this.playbackFix) {
-			this.playbackFix.disabled = active;
+			this.playbackFix.disabled = active || this.packaging;
+		}
+		if (this.includePianodir) {
+			this.includePianodir.disabled = this.packaging;
+		}
+		if (this.diskTitle) {
+			this.diskTitle.disabled = this.packaging;
 		}
 	};
 

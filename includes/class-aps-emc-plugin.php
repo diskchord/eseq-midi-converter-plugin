@@ -67,9 +67,16 @@ final class APS_EMC_Plugin {
 			APS_EMC_VERSION
 		);
 		wp_register_script(
+			'aps-emc-disklav-package',
+			APS_EMC_URL . 'assets/js/disklav-package.js',
+			array(),
+			APS_EMC_VERSION,
+			true
+		);
+		wp_register_script(
 			'aps-emc-converter',
 			APS_EMC_URL . 'assets/js/converter.js',
-			array(),
+			array( 'aps-emc-disklav-package' ),
 			APS_EMC_VERSION,
 			true
 		);
@@ -97,7 +104,11 @@ final class APS_EMC_Plugin {
 	 * @return string
 	 */
 	public function render_converter( $attributes = array() ) {
-		if ( ! wp_style_is( 'aps-emc-converter', 'registered' ) || ! wp_script_is( 'aps-emc-converter', 'registered' ) ) {
+		if (
+			! wp_style_is( 'aps-emc-converter', 'registered' )
+			|| ! wp_script_is( 'aps-emc-disklav-package', 'registered' )
+			|| ! wp_script_is( 'aps-emc-converter', 'registered' )
+		) {
 			$this->register_assets();
 		}
 
@@ -135,54 +146,65 @@ final class APS_EMC_Plugin {
 		}
 
 		$config = array(
-			'endpoint'      => admin_url( 'admin-post.php' ),
-			'action'        => APS_EMC_Request_Handler::ACTION,
-			'direction'     => $direction,
-			'archiveName'   => 'eseq-midi-conversions.zip',
-			'maxFiles'      => $max_files,
-			'maxFileBytes'  => $handler->max_file_size(),
-			'maxTotalBytes' => $max_total,
-			'concurrency'   => max( 1, min( 4, (int) apply_filters( 'aps_emc_browser_concurrency', 2 ) ) ),
-			'timeout'       => max( 30000, (int) apply_filters( 'aps_emc_request_timeout_ms', 120000 ) ),
-			'strings'       => array(
-				'chooseEseq'       => __( 'Choose E-SEQ files', 'eseq-midi-converter' ),
-				'chooseMidi'       => __( 'Choose MIDI files', 'eseq-midi-converter' ),
-				'dropEseq'         => __( 'Drop .FIL, .MDA, .ESQ, or .ESEQ files here', 'eseq-midi-converter' ),
-				'dropMidi'         => __( 'Drop .MID or .MIDI files here', 'eseq-midi-converter' ),
-				'queued'           => __( 'Queued', 'eseq-midi-converter' ),
-				'uploading'        => __( 'Uploading', 'eseq-midi-converter' ),
-				'converting'       => __( 'Converting', 'eseq-midi-converter' ),
-				'ready'            => __( 'Ready to download', 'eseq-midi-converter' ),
-				'failed'           => __( 'Conversion failed', 'eseq-midi-converter' ),
-				'cancelled'        => __( 'Cancelled', 'eseq-midi-converter' ),
-				'download'         => __( 'Download', 'eseq-midi-converter' ),
-				'retry'            => __( 'Retry', 'eseq-midi-converter' ),
-				'remove'           => __( 'Remove', 'eseq-midi-converter' ),
-				'invalidTypeEseq'  => __( 'Only .FIL, .MDA, .ESQ, and .ESEQ files can be added in this direction.', 'eseq-midi-converter' ),
-				'invalidTypeMidi'  => __( 'Only .MID and .MIDI files can be added in this direction.', 'eseq-midi-converter' ),
-				'tooMany'          => sprintf(
+			'endpoint'           => admin_url( 'admin-post.php' ),
+			'action'             => APS_EMC_Request_Handler::ACTION,
+			'direction'          => $direction,
+			'archiveName'        => 'eseq-midi-conversions.zip',
+			'disklavArchiveName' => 'disklavier-eseq-set.zip',
+			'maxFiles'           => $max_files,
+			'maxFileBytes'       => $handler->max_file_size(),
+			'maxTotalBytes'      => $max_total,
+			'concurrency'        => max( 1, min( 4, (int) apply_filters( 'aps_emc_browser_concurrency', 2 ) ) ),
+			'timeout'            => max( 30000, (int) apply_filters( 'aps_emc_request_timeout_ms', 120000 ) ),
+			'strings'            => array(
+				'chooseEseq'             => __( 'Choose E-SEQ files', 'eseq-midi-converter' ),
+				'chooseMidi'             => __( 'Choose MIDI files', 'eseq-midi-converter' ),
+				'dropEseq'               => __( 'Drop .FIL, .MDA, .ESQ, or .ESEQ files here', 'eseq-midi-converter' ),
+				'dropMidi'               => __( 'Drop .MID or .MIDI files here', 'eseq-midi-converter' ),
+				'queued'                 => __( 'Queued', 'eseq-midi-converter' ),
+				'uploading'              => __( 'Uploading', 'eseq-midi-converter' ),
+				'converting'             => __( 'Converting', 'eseq-midi-converter' ),
+				'ready'                  => __( 'Ready to download', 'eseq-midi-converter' ),
+				'failed'                 => __( 'Conversion failed', 'eseq-midi-converter' ),
+				'cancelled'              => __( 'Cancelled', 'eseq-midi-converter' ),
+				'download'               => __( 'Download', 'eseq-midi-converter' ),
+				'downloadAll'            => __( 'Download all as ZIP', 'eseq-midi-converter' ),
+				'downloadDisklavSet'     => __( 'Download Disklavier set (.ZIP)', 'eseq-midi-converter' ),
+				'retry'                  => __( 'Retry', 'eseq-midi-converter' ),
+				'remove'                 => __( 'Remove', 'eseq-midi-converter' ),
+				'moveUp'                 => __( 'Move up', 'eseq-midi-converter' ),
+				'moveDown'               => __( 'Move down', 'eseq-midi-converter' ),
+				/* translators: 1: current disk-order position, 2: total song count. */
+				'movedPosition'          => __( 'Moved to position %1$d of %2$d.', 'eseq-midi-converter' ),
+				'invalidTypeEseq'        => __( 'Only .FIL, .MDA, .ESQ, and .ESEQ files can be added in this direction.', 'eseq-midi-converter' ),
+				'invalidTypeMidi'        => __( 'Only .MID and .MIDI files can be added in this direction.', 'eseq-midi-converter' ),
+				'tooMany'                => sprintf(
 					/* translators: %d: maximum batch file count. */
 					__( 'You can add up to %d files in one batch.', 'eseq-midi-converter' ),
 					$max_files
 				),
-				'fileTooLarge'     => sprintf(
+				'fileTooLarge'           => sprintf(
 					/* translators: %s: maximum file size. */
 					__( 'Each file must be %s or smaller.', 'eseq-midi-converter' ),
 					size_format( $handler->max_file_size() )
 				),
-				'batchTooLarge'    => sprintf(
+				'batchTooLarge'          => sprintf(
 					/* translators: %s: maximum selected batch size. */
 					__( 'The selected batch must be %s or smaller.', 'eseq-midi-converter' ),
 					size_format( $max_total )
 				),
-				'networkError'     => __( 'The connection was interrupted. Try this file again.', 'eseq-midi-converter' ),
-				'timeoutError'     => __( 'The conversion took too long for this server. Try the file again.', 'eseq-midi-converter' ),
-				'genericError'     => __( 'The server could not convert this file.', 'eseq-midi-converter' ),
-				'directionConfirm' => __( 'Changing direction will clear the files currently in this batch. Continue?', 'eseq-midi-converter' ),
-				'noneSelected'     => __( 'Add at least one file before starting conversion.', 'eseq-midi-converter' ),
-				'batchProgress'    => __( '%1$d of %2$d finished', 'eseq-midi-converter' ),
-				'preparingZip'     => __( 'Preparing ZIP…', 'eseq-midi-converter' ),
-				'zipError'         => __( 'The completed files could not be packaged. Download them individually instead.', 'eseq-midi-converter' ),
+				'networkError'           => __( 'The connection was interrupted. Try this file again.', 'eseq-midi-converter' ),
+				'timeoutError'           => __( 'The conversion took too long for this server. Try the file again.', 'eseq-midi-converter' ),
+				'genericError'           => __( 'The server could not convert this file.', 'eseq-midi-converter' ),
+				'directionConfirm'       => __( 'Changing direction will clear the files currently in this batch. Continue?', 'eseq-midi-converter' ),
+				'noneSelected'           => __( 'Add at least one file before starting conversion.', 'eseq-midi-converter' ),
+				'batchProgress'          => __( '%1$d of %2$d finished', 'eseq-midi-converter' ),
+				'preparingZip'           => __( 'Preparing ZIP…', 'eseq-midi-converter' ),
+				'preparingDisklavSet'    => __( 'Preparing Disklavier set…', 'eseq-midi-converter' ),
+				'zipError'               => __( 'The completed files could not be packaged. Download them individually instead.', 'eseq-midi-converter' ),
+				'disklavPackageError'    => __( 'The Disklavier set could not be prepared. Download the .FIL files individually instead.', 'eseq-midi-converter' ),
+				'disklavTooMany'         => __( 'PIANODIR.FIL supports up to 60 songs. Remove some files or create more than one set.', 'eseq-midi-converter' ),
+				'partialDisklavConfirm'  => __( 'Some files are not ready. Create a Disklavier set using only the successfully converted .FIL files?', 'eseq-midi-converter' ),
 			),
 		);
 
@@ -232,6 +254,24 @@ final class APS_EMC_Plugin {
 								<span><strong><?php esc_html_e( 'Clavinova .MDA', 'eseq-midi-converter' ); ?></strong><small><?php esc_html_e( 'For compatible Clavinova and CVP systems', 'eseq-midi-converter' ); ?></small></span>
 							</label>
 						</fieldset>
+
+						<div class="aps-emc__pianodir-options" data-pianodir-options<?php echo 'midi-to-eseq' === $direction ? '' : ' hidden'; ?>>
+							<label class="aps-emc__compatibility aps-emc__pianodir-choice">
+								<input type="checkbox" data-include-pianodir aria-describedby="<?php echo esc_attr( $instance_id ); ?>-pianodir-help" checked>
+								<span>
+									<strong><?php esc_html_e( 'Prepare a Disklavier-ready set', 'eseq-midi-converter' ); ?></strong>
+									<small><?php esc_html_e( 'Includes PIANODIR.FIL and hardware-safe .FIL filenames. Use the arrow buttons beside queued files to set disk order.', 'eseq-midi-converter' ); ?></small>
+								</span>
+							</label>
+							<div class="aps-emc__pianodir-metadata" data-pianodir-metadata>
+								<label for="<?php echo esc_attr( $instance_id ); ?>-disk-title">
+									<span><?php esc_html_e( 'Disk/album title', 'eseq-midi-converter' ); ?></span>
+									<small><?php esc_html_e( 'Optional · 64 ASCII characters', 'eseq-midi-converter' ); ?></small>
+								</label>
+								<input id="<?php echo esc_attr( $instance_id ); ?>-disk-title" type="text" maxlength="64" autocomplete="off" data-disk-title>
+								<p id="<?php echo esc_attr( $instance_id ); ?>-pianodir-help"><?php esc_html_e( 'The download is a ZIP file set for copying to Disklavier media, not a formatted floppy-disk image.', 'eseq-midi-converter' ); ?></p>
+							</div>
+						</div>
 
 						<label class="aps-emc__compatibility" data-playback-option<?php echo 'eseq-to-midi' === $direction ? '' : ' hidden'; ?>>
 							<input type="checkbox" data-playback-fix checked>
@@ -331,7 +371,7 @@ final class APS_EMC_Plugin {
 				?>
 			</p>
 			<p><?php esc_html_e( 'Supported input: Yamaha E-SEQ .FIL/.MDA/.ESQ/.ESEQ and Standard MIDI format 0 or 1. MIDI format 2 and SMPTE-timed files are not supported.', 'eseq-midi-converter' ); ?></p>
-			<p><?php esc_html_e( 'Silent-MIDI playback repair is automatic for E-SEQ-to-MIDI conversion. Visitors can open Options to disable it for exact controller preservation or to choose FIL/MDA output in the other direction.', 'eseq-midi-converter' ); ?></p>
+			<p><?php esc_html_e( 'Silent-MIDI playback repair is automatic for E-SEQ-to-MIDI conversion. Visitors can open Options to disable it for exact controller preservation or to choose FIL/MDA output in the other direction. FIL output can also be downloaded as a Disklavier-ready ZIP set with PIANODIR.FIL.', 'eseq-midi-converter' ); ?></p>
 		</div>
 		<?php
 	}

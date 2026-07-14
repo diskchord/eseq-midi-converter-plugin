@@ -4,6 +4,26 @@ All notable changes to E-SEQ MIDI Converter are documented here. The project fol
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-07-13
+
+### Added
+
+- Checked-by-default Disklavier-ready packaging for MIDI-to-FIL batches.
+- Browser-side `PIANODIR.FIL` generation for as many as 60 successful songs, following visible queue order and supporting an optional disk/album title.
+- Unique uppercase DOS 8.3 names for packaged `.FIL` songs, with their internal filename keys patched to match.
+- Accessible up/down queue controls and live position announcements for setting Disklavier playback order before conversion.
+
+### Changed
+
+- The MIDI-to-FIL batch action now prepares a coordinated Disklavier file-set ZIP while leaving individual song downloads unchanged.
+- Package assembly snapshots and processes successful conversion results in the browser without re-uploading them or retaining a server-side archive.
+- Disklavier packaging patches FIL headers with Blob slices so full song buffers are read only one at a time while the ZIP is assembled.
+- Continuous integration now builds and inspects the distributable WordPress ZIP in addition to testing the source tree.
+
+### Documentation
+
+- Clarified that the generated ZIP is not a formatted floppy image and that `.MDA`/`MUSIC.DIR` package generation remains unsupported.
+
 ## [1.1.0] - 2026-07-13
 
 ### Added

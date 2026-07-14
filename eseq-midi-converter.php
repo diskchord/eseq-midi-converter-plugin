@@ -3,7 +3,7 @@
  * Plugin Name:       E-SEQ MIDI Converter
  * Plugin URI:        https://www.alexanderpeppe.com/
  * Description:       Convert batches of Yamaha E-SEQ files to Standard MIDI files and MIDI files to E-SEQ directly on your website.
- * Version:           1.1.0
+ * Version:           1.2.0
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            Alexander Peppe
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'APS_EMC_VERSION', '1.1.0' );
+define( 'APS_EMC_VERSION', '1.2.0' );
 define( 'APS_EMC_FILE', __FILE__ );
 define( 'APS_EMC_DIR', plugin_dir_path( __FILE__ ) );
 define( 'APS_EMC_URL', plugin_dir_url( __FILE__ ) );

@@ -2,6 +2,9 @@
 
 set -euo pipefail
 
+export LC_ALL=C
+export TZ=UTC
+
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
 
@@ -16,8 +19,10 @@ fi
 
 php tests/test-converter.php
 php tests/test-wordpress-integration.php
+node tests/test-disklav-package.js
 find . -name '*.php' -not -path './dist/*' -print0 | xargs -0 -n1 php -l
 node --check assets/js/converter.js
+node --check assets/js/disklav-package.js
 
 STAGE=$(mktemp -d "${TMPDIR:-/tmp}/eseq-midi-converter-release.XXXXXX")
 cleanup() {
@@ -43,14 +48,34 @@ find "$PACKAGE_DIR" -exec touch -d "@${SOURCE_DATE_EPOCH}" {} +
 rm -f dist/eseq-midi-converter-*.zip dist/SHA256SUMS
 (
 	cd "$STAGE"
-	zip -X -q -r "$ROOT/$ARCHIVE" eseq-midi-converter
+	find eseq-midi-converter -type f -print | sort | zip -X -q "$ROOT/$ARCHIVE" -@
 )
 
 unzip -t "$ARCHIVE"
-if unzip -Z1 "$ARCHIVE" | grep -Eq '(^|/)(tests|docs|scripts|dist|\.github)(/|$)|(^|/)(README\.md|CHANGELOG\.md|CONTRIBUTING\.md|SECURITY\.md|\.distignore|\.gitignore|\.gitattributes)$'; then
+ARCHIVE_LIST="$STAGE/archive-files.txt"
+unzip -Z1 "$ARCHIVE" > "$ARCHIVE_LIST"
+if grep -Eq '(^|/)(tests|docs|scripts|dist|\.github)(/|$)|(^|/)(README\.md|CHANGELOG\.md|CONTRIBUTING\.md|SECURITY\.md|\.distignore|\.gitignore|\.gitattributes)$' "$ARCHIVE_LIST"; then
 	echo 'Development-only file found in release archive.' >&2
 	exit 1
 fi
+for required_file in \
+	LICENSE \
+	NOTICE \
+	assets/css/converter.css \
+	assets/js/converter.js \
+	assets/js/disklav-package.js \
+	eseq-midi-converter.php \
+	includes/class-aps-emc-conversion-exception.php \
+	includes/class-aps-emc-converter.php \
+	includes/class-aps-emc-plugin.php \
+	includes/class-aps-emc-request-handler.php \
+	languages/eseq-midi-converter.pot \
+	readme.txt; do
+	if ! grep -Fxq "eseq-midi-converter/$required_file" "$ARCHIVE_LIST"; then
+		echo "Required runtime file missing from release archive: $required_file" >&2
+		exit 1
+	fi
+done
 
 (
 	cd dist

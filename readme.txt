@@ -4,7 +4,7 @@ Tags: midi, eseq, disklavier, clavinova, converter
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.2.0
 License: Apache License 2.0
 License URI: https://www.apache.org/licenses/LICENSE-2.0
 
@@ -21,6 +21,7 @@ Features:
 * Normal Disklavier FIL/ESQ, known Q11, and Clavinova/CVP MDA input.
 * Standard MIDI format 0 and format 1 input.
 * Disklavier FIL and Clavinova MDA output choices.
+* A checked-by-default Disklavier-ready ZIP option for MIDI-to-FIL batches, with generated PIANODIR.FIL and an optional disk title.
 * Automatic silent-MIDI playback repair for a narrow legacy zero-volume condition, with an archival opt-out under Options.
 * Individual browser downloads and a client-built ZIP for completed batches, without creating Media Library attachments or retaining converted files.
 * Native PHP conversion with no Python, shell, Composer, or external-service dependency.
@@ -46,7 +47,11 @@ No. Each file uses PHP's temporary upload for one request and its converted resu
 
 = Does this create a complete Disklavier floppy? =
 
-No. It converts individual song files. A hardware disk may also require PIANODIR.FIL or MUSIC.DIR. Use APS MIDI Prep Tool for complete disk and image workflows.
+For a MIDI-to-FIL output batch, it can create a coordinated ZIP containing Disklavier FIL songs and a generated PIANODIR.FIL. It does not format or create a floppy-disk image. Extract or copy the files using the workflow appropriate for the target media. MDA output does not generate MUSIC.DIR; use APS MIDI Prep Tool for complete MDA disk and image workflows.
+
+= How does the Disklavier-ready ZIP work? =
+
+Choose MIDI to E-SEQ and leave Disklavier FIL selected. Under Options, Prepare a Disklavier-ready set is checked by default, and an optional disk/album title can be entered. The title supports up to 64 ASCII characters; unsupported characters become ?. Use the arrow buttons beside queued files to set disk order. The batch download packages up to 60 successful songs in that visible order. It gives the packaged copies unique uppercase DOS 8.3 names, updates their internal filename keys to match, and adds PIANODIR.FIL. Individual song downloads remain unchanged. The ZIP and directory are built in the browser; converted files are not uploaded again.
 
 = Which MIDI files work? =
 
@@ -61,6 +66,13 @@ The binary conversion happens atomically during one PHP request. The plugin repo
 For E-SEQ-to-MIDI conversion, repair is on by default. It changes an early channel-volume (CC7) value of zero to 100 only when notes follow on that channel before any non-zero volume restoration. This prevents otherwise silent playback in standards-compliant MIDI players. Open Options and turn it off when exact controller preservation is more important. It does not repair arbitrary corrupt or malformed MIDI files.
 
 == Changelog ==
+
+= 1.2.0 =
+
+* Added a checked-by-default Disklavier-ready package for MIDI-to-FIL batches.
+* Added browser-side PIANODIR.FIL generation for up to 60 songs, with visible-queue ordering and optional disk/album title metadata.
+* Added unique uppercase DOS 8.3 package naming and matching internal FIL filename keys while leaving individual downloads unchanged.
+* Clarified that the package is a file-set ZIP, not a formatted floppy image, and that MUSIC.DIR generation for MDA output is not supported.
 
 = 1.1.0 =
 
@@ -77,6 +89,10 @@ For E-SEQ-to-MIDI conversion, repair is on by default. It changes an early chann
 * Added bounded parsers, structural validation, strict same-origin protection, database-backed admission control, and best-effort rate limiting.
 
 == Upgrade Notice ==
+
+= 1.2.0 =
+
+MIDI-to-FIL batches can now download a Disklavier-ready ZIP with PIANODIR.FIL. Review the checked-by-default package option and optional disk title under Options.
 
 = 1.1.0 =
 

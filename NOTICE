@@ -4,6 +4,9 @@ Copyright 2026 Alex's Piano Service LLC
 This product includes software derived from APS MIDI Prep Tool. The conversion
 engine was ported from Python to PHP and modified for bounded public WordPress
 request processing, stateless browser downloads, and batch-progress handling.
+The PIANODIR.FIL writer was ported from Python to JavaScript and modified for
+client-side Disklavier package assembly, DOS 8.3 filename coordination, and
+optional directory metadata.
 
 The pertinent APS MIDI Prep Tool notice is reproduced below.
 

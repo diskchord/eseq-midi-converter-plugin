@@ -18,6 +18,7 @@ The plugin performs each conversion in one stateless request, returns the result
 - Track measured upload progress and the conversion state of every file independently.
 - Cancel, retry, remove, or download individual files without restarting the batch.
 - Download all successful results in a client-built ZIP.
+- Prepare a Disklavier-ready `.FIL` set with a generated `PIANODIR.FIL`, hardware-safe song names, and an optional disk title.
 - Keep uploads out of the Media Library and avoid retaining converted files on the server.
 - Use a responsive, keyboard-accessible interface styled for alexanderpeppe.com.
 - Bound file sizes, event counts, ticks, SysEx payloads, generated markers, tracks, chunks, request rates, and server concurrency.
@@ -35,7 +36,7 @@ The public endpoint uses WordPress's `admin-post.php`. Pretty permalinks are not
 
 ### Install a release ZIP
 
-1. Download `eseq-midi-converter-1.1.0.zip` from the GitHub Releases page.
+1. Download `eseq-midi-converter-1.2.0.zip` from the GitHub Releases page.
 2. In WordPress, open **Plugins → Add New → Upload Plugin**.
 3. Select the ZIP, choose **Install Now**, and activate **E-SEQ MIDI Converter**.
 4. Add `[eseq_midi_converter]` to a page or post.
@@ -82,7 +83,7 @@ Invalid `default_direction` values safely fall back to `eseq-to-midi`. Titles an
 3. Drop files onto the upload area or choose them with the file picker.
 4. Review the queue and choose **Convert files**.
 5. Watch each file move through queued, uploading, converting, and ready/failed/cancelled states.
-6. Download files individually or choose **Download all as ZIP**.
+6. Download files individually or use the batch download button. For MIDI-to-FIL batches, its recommended default creates a Disklavier-ready ZIP with `PIANODIR.FIL`.
 
 The browser submits one file per HTTP request with two requests in flight by default. This avoids PHP's `max_file_uploads` limit, isolates a malformed file from the rest of the batch, and makes per-file cancellation and retry reliable.
 
@@ -94,8 +95,12 @@ The Options disclosure is collapsed by default.
 | --- | --- | --- | --- |
 | **Repair silent MIDI playback automatically** | E-SEQ → MIDI | On | Repairs a targeted legacy `CC7=0` condition. Turn off for exact controller preservation. |
 | **E-SEQ output format** | MIDI → E-SEQ | Disklavier `.FIL` | Choose `.FIL` for classic Disklavier systems or `.MDA` for compatible Clavinova/CVP systems. |
+| **Prepare a Disklavier-ready set** | MIDI → E-SEQ with `.FIL` output | On | Makes the batch ZIP contain a generated `PIANODIR.FIL` plus consistently named `.FIL` songs. |
+| **Disk/album title** | Disklavier-ready set | Empty | Optionally writes up to 64 ASCII characters into the generated directory metadata. |
 
 SMF1-to-SMF0 merging, timing conversion, safe filename generation, compatible FIL padding, and clean MIDI metadata are automatic. APS MIDI Prep Tool's separate pedal normalization, binary-pedal, duplicate/stuck-pedal cleanup, and Piano Roll Vector transforms are intentionally not exposed here because they can be lossy or are unrelated to basic E-SEQ conversion.
+
+The Disklavier-ready option is shown only for `.FIL` output. It does not change individual downloads: each converted song can still be downloaded using its own row. Before conversion, use the up/down arrow buttons beside queued files to set the disk order. The generated set follows that visible order and supports no more than 60 successful songs, matching the `PIANODIR.FIL` format.
 
 ## Automatic silent-MIDI repair
 
@@ -131,10 +136,10 @@ The converter rejects:
 - structurally truncated or malformed MIDI/E-SEQ data;
 - incomplete E-SEQ or MIDI SysEx events;
 - Yamaha Electone `.EVT` files;
-- `PIANODIR.FIL` and `MUSIC.DIR`, which are disk indexes rather than songs; and
+- uploaded `PIANODIR.FIL` and `MUSIC.DIR` files, which are disk indexes rather than songs; and
 - files that use a supported extension but do not contain the required binary signature.
 
-The output is one song file. Preparing a complete hardware floppy or disk image can additionally require `PIANODIR.FIL`, `MUSIC.DIR`, filesystem metadata, or disk formatting; use APS MIDI Prep Tool for those disk-building workflows.
+The plugin can generate `PIANODIR.FIL` for a MIDI-to-Disklavier-FIL output batch. It does not generate the `MUSIC.DIR` index used by `.MDA` workflows, and it does not create or format a floppy-disk image. Use APS MIDI Prep Tool when a complete filesystem or disk-image workflow is required.
 
 ## Batch progress and downloads
 
@@ -147,7 +152,11 @@ Every queued file has its own lifecycle:
 
 The interface never invents a conversion percentage. Successful responses are validated by status, a plugin response header, MIME type, output filename, and binary magic before a file becomes downloadable.
 
-Completed files remain in browser memory as temporary Blob URLs. **Download all as ZIP** creates an uncompressed ZIP in the browser, disambiguating duplicate filenames. Closing the page or removing a row releases its Blob URL.
+Completed files remain in browser memory as temporary Blob URLs. The standard **Download all as ZIP** action creates an uncompressed ZIP in the browser and disambiguates duplicate filenames. Closing the page or removing a row releases its Blob URL.
+
+For MIDI-to-E-SEQ conversion with Disklavier `.FIL` selected, **Prepare a Disklavier-ready set** is checked by default under **Options**. The batch download then creates a ZIP containing `PIANODIR.FIL` first, followed by every successful `.FIL` in visible queue order. Packaged songs receive unique uppercase DOS 8.3 filenames, and each song's internal filename key is patched to match its ZIP name. This packaging does not rename or alter the separately downloadable result for an individual queue row. If part of a batch fails or is cancelled, the interface asks for confirmation before packaging only the successful songs. A directory supports at most 60 songs; the plugin reports an error instead of silently truncating a larger set.
+
+`PIANODIR.FIL` and all filename patching are generated locally from the successful result blobs in the browser. The package step does not upload those results again or retain a server-side archive. The ZIP is a coordinated file set, not a formatted floppy image; extract or copy it using the workflow appropriate for the target instrument and media.
 
 ## Privacy and data lifecycle
 
@@ -169,6 +178,7 @@ Default public-endpoint controls:
 | File upload limit | 12 MiB, further limited by WordPress/PHP and the 32 MiB engine ceiling |
 | Selected browser batch | 50 files and 100 MiB |
 | Browser concurrency | 2 requests |
+| Disklavier-ready package | 60 successful `.FIL` songs |
 | Request timeout | 120 seconds |
 | Rate limit | 75 accepted conversions per remote address in a rolling ten-minute window |
 | Server admission | 4 database-backed named-lock slots when MySQL/MariaDB exposes `GET_LOCK()` |
@@ -221,6 +231,9 @@ These examples use PHP arrow functions, which are available on the plugin's mini
 - `.MDA` output follows the container profile observed in the APS corpus and is not FIL-block-padded.
 - E-SEQ titles are single-byte Latin-1 fields limited to 32 bytes; unrepresentable filename-fallback characters become `?`.
 - Internal E-SEQ filename keys are DOS 8.3-style printable ASCII.
+- Disklavier-ready ZIP entries use unique uppercase DOS 8.3 names, and their internal E-SEQ filename keys are updated to match.
+- Generated `PIANODIR.FIL` records follow the visible queue order and may include the optional disk/album title entered under **Options**.
+- The optional directory title is limited to 64 ASCII bytes; unsupported characters are stored as `?`.
 - Tempo-factor conversion and 384-PPQN rescaling can introduce small rounding differences.
 - Most nonmusical MIDI metadata has no E-SEQ equivalent and is omitted.
 - A clean Q11-to-MIDI-to-E-SEQ conversion writes a normal `.FIL`; restoring the complete private Q11 prefix is outside this web converter's clean-output workflow.
@@ -233,11 +246,13 @@ The conversion engine has no WordPress runtime dependency, so its regression sui
 ```bash
 php tests/test-converter.php
 php tests/test-wordpress-integration.php
+node tests/test-disklav-package.js
 find . -name '*.php' -not -path './dist/*' -print0 | xargs -0 -n1 php -l
 node --check assets/js/converter.js
+node --check assets/js/disklav-package.js
 ```
 
-The tests generate small synthetic musical data. They cover FIL and MDA writing, round trips, Q11 reading, SMF1 merging, running status, tempo changes, channel prefixes, complete SysEx, automatic and archival CC7 policies, Unicode filename handling, malformed structures, shortcode output, late asset loading, same-origin normalization, rolling rate limits, and the Options panel defaults.
+The tests generate small synthetic musical data. They cover FIL and MDA writing, round trips, Q11 reading, SMF1 merging, running status, tempo changes, channel prefixes, complete SysEx, automatic and archival CC7 policies, Unicode filename handling, PIANODIR records and package naming, malformed structures, shortcode output, late asset loading, same-origin normalization, rolling rate limits, and the Options panel defaults.
 
 GitHub Actions runs these checks across the supported PHP versions. No musical fixture from a commercial library should be committed to this repository.
 
@@ -281,7 +296,7 @@ Do not attach copyrighted PianoSoft disks, commercial player-piano libraries, pr
 
 E-SEQ MIDI Converter is licensed under the [Apache License, Version 2.0](LICENSE).
 
-The native PHP conversion engine is derived from APS MIDI Prep Tool, ported from Python, and modified for bounded public WordPress request processing. Required attribution and modification notices are in [NOTICE](NOTICE) and the source headers.
+The native PHP conversion engine and browser-side `PIANODIR.FIL` writer are derived from APS MIDI Prep Tool, ported from Python, and modified for bounded public WordPress request processing and private client-side packaging. Required attribution and modification notices are in [NOTICE](NOTICE) and the source headers.
 
 Yamaha, Disklavier, PianoSoft, Electone, Clavinova, CVP, and other names are trademarks or product names of their respective owners. They are used only to identify format, instrument, and preservation-workflow compatibility. This project and APS MIDI Prep Tool are independent utilities and are not affiliated with, sponsored by, or endorsed by those owners.
 

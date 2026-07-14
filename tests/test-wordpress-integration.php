@@ -7,7 +7,7 @@
  */
 
 define( 'ABSPATH', __DIR__ . '/' );
-define( 'APS_EMC_VERSION', '1.1.0' );
+define( 'APS_EMC_VERSION', '1.2.0' );
 define( 'APS_EMC_FILE', dirname( __DIR__ ) . '/eseq-midi-converter.php' );
 define( 'APS_EMC_DIR', dirname( __DIR__ ) . '/' );
 define( 'APS_EMC_URL', 'https://example.com/wp-content/plugins/eseq-midi-converter/' );
@@ -16,6 +16,7 @@ define( 'MINUTE_IN_SECONDS', 60 );
 
 $test_styles = array();
 $test_scripts = array();
+$test_script_dependencies = array();
 $test_did_print_styles = false;
 $test_unique_id = 0;
 $test_assertions = 0;
@@ -34,7 +35,11 @@ function add_management_page() {}
 function apply_filters( $name, $value ) { global $test_filter_values; return array_key_exists( $name, $test_filter_values ) ? $test_filter_values[ $name ] : $value; }
 function wp_max_upload_size() { global $test_wp_max_upload; return $test_wp_max_upload; }
 function wp_register_style( $handle ) { global $test_styles; $test_styles[ $handle ] = 'registered'; }
-function wp_register_script( $handle ) { global $test_scripts; $test_scripts[ $handle ] = 'registered'; }
+function wp_register_script( $handle, $src = '', $dependencies = array() ) {
+	global $test_scripts, $test_script_dependencies;
+	$test_scripts[ $handle ]             = 'registered';
+	$test_script_dependencies[ $handle ] = $dependencies;
+}
 function wp_enqueue_style( $handle ) { global $test_styles; $test_styles[ $handle ] = 'enqueued'; }
 function wp_enqueue_script( $handle ) { global $test_scripts; $test_scripts[ $handle ] = 'enqueued'; }
 function wp_style_is( $handle, $state ) {
@@ -101,20 +106,34 @@ integration_assert( false !== strpos( $html, 'Convert E-SEQ to MIDI' ), 'directi
 integration_assert( false !== strpos( $html, '<details class="aps-emc__options" data-options>' ), 'advanced controls use a native Options disclosure' );
 integration_assert( false === strpos( $html, '<details class="aps-emc__options" data-options open' ), 'Options disclosure is collapsed by default' );
 integration_assert( false !== strpos( $html, 'data-playback-fix checked' ), 'silent-MIDI repair is enabled by default' );
+integration_assert( false !== strpos( $html, 'data-include-pianodir' ), 'Disklavier-ready package control is rendered' );
+integration_assert( false !== strpos( $html, 'data-include-pianodir aria-describedby=' ) && false !== strpos( $html, 'aria-describedby="aps-emc-1-pianodir-help" checked' ), 'Disklavier-ready package is enabled by default' );
+integration_assert( false !== strpos( $html, 'data-pianodir-options hidden' ), 'PIANODIR controls are initially concealed for E-SEQ-to-MIDI' );
+integration_assert( false !== strpos( $html, 'maxlength="64"' ) && false !== strpos( $html, 'data-disk-title' ), 'optional disk title is bounded to the directory metadata field' );
+integration_assert( false !== strpos( $html, 'Optional · 64 ASCII characters' ), 'disk title encoding limit is explained' );
+integration_assert( false !== strpos( $html, 'not a formatted floppy-disk image' ), 'PIANODIR UI explains the file-set limitation' );
 $options_start = strpos( $html, '<details class="aps-emc__options"' );
 $options_end   = strpos( $html, '</details>', $options_start );
 $format_position = strpos( $html, 'data-format-options', $options_start );
 $repair_position = strpos( $html, 'data-playback-option', $options_start );
+$pianodir_position = strpos( $html, 'data-pianodir-options', $options_start );
 integration_assert( false !== $format_position && $format_position < $options_end, 'E-SEQ output format is inside Options' );
 integration_assert( false !== $repair_position && $repair_position < $options_end, 'MIDI playback repair is inside Options' );
+integration_assert( false !== $pianodir_position && $pianodir_position < $options_end, 'Disklavier package settings are inside Options' );
 integration_assert( 'enqueued' === $test_styles['aps-emc-converter'], 'shortcode enqueues its stylesheet' );
+integration_assert( 'registered' === $test_scripts['aps-emc-disklav-package'], 'PIANODIR package builder is registered' );
 integration_assert( 'enqueued' === $test_scripts['aps-emc-converter'], 'shortcode enqueues its script' );
+integration_assert( array( 'aps-emc-disklav-package' ) === $test_script_dependencies['aps-emc-converter'], 'converter declares the package builder dependency' );
 
 preg_match( '/data-config="([^"]+)"/', $html, $matches );
 $config = json_decode( html_entity_decode( $matches[1], ENT_QUOTES, 'UTF-8' ), true );
 integration_assert( is_array( $config ), 'shortcode configuration is valid JSON' );
 integration_assert( ! isset( $config['requestToken'] ), 'cacheable shortcode markup contains no expiring request token' );
 integration_assert( 'eseq-midi-conversions.zip' === $config['archiveName'], 'shortcode configures the ZIP filename' );
+integration_assert( 'disklavier-eseq-set.zip' === $config['disklavArchiveName'], 'shortcode configures the Disklavier set filename' );
+integration_assert( 'Download Disklavier set (.ZIP)' === $config['strings']['downloadDisklavSet'], 'shortcode localizes the Disklavier set action' );
+integration_assert( false !== strpos( $config['strings']['partialDisklavConfirm'], 'only the successfully converted' ), 'shortcode localizes partial-set confirmation' );
+integration_assert( 'Moved to position %1$d of %2$d.' === $config['strings']['movedPosition'], 'shortcode localizes queue-order announcements' );
 
 /* A dynamically rendered late shortcode prints its style handle exactly once. */
 $test_did_print_styles = true;
@@ -122,6 +141,7 @@ $test_styles['aps-emc-converter'] = 'enqueued';
 $late_html = $plugin->render_converter( array( 'default_direction' => 'midi-to-eseq' ) );
 integration_assert( 0 === strpos( $late_html, '<link data-test-style="aps-emc-converter">' ), 'late shortcode emits its otherwise-missed stylesheet' );
 integration_assert( 'done' === $test_styles['aps-emc-converter'], 'late stylesheet is marked done to prevent duplication' );
+integration_assert( false !== strpos( $late_html, 'data-pianodir-options>' ), 'PIANODIR controls are initially available for MIDI-to-FIL' );
 
 $handler = APS_EMC_Request_Handler::instance();
 $test_filter_values['aps_emc_max_file_size'] = 64 * MB_IN_BYTES;
