@@ -6,7 +6,11 @@ engine was ported from Python to PHP and modified for bounded public WordPress
 request processing, stateless browser downloads, and batch-progress handling.
 The PIANODIR.FIL writer was ported from Python to JavaScript and modified for
 client-side Disklavier package assembly, DOS 8.3 filename coordination, and
-optional directory metadata.
+optional directory metadata. The JavaScript performance reader, disk geometry,
+and IBM MFM layout follow APS MIDI Prep Tool and APS Song Check (APS - Why
+Won't This Song Play?), Copyright 2026 Alex's Piano Service LLC, licensed
+under the Apache License, Version 2.0. They were adapted for local review,
+directory reconstruction and 720 KiB IMG/HFE export.
 
 The pertinent APS MIDI Prep Tool notice is reproduced below.
 

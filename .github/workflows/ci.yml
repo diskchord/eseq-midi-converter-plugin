@@ -37,11 +37,10 @@ jobs:
 
       - name: Check JavaScript syntax
         run: |
-          node --check assets/js/converter.js
-          node --check assets/js/disklav-package.js
+          for script in assets/js/*.js; do node --check "$script"; done
 
-      - name: Run Disklavier package regression tests
-        run: node tests/test-disklav-package.js
+      - name: Run browser module regression tests
+        run: for test in tests/test-*.js; do node "$test"; done
 
       - name: Check whitespace
         run: git diff --check

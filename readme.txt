@@ -4,7 +4,7 @@ Tags: midi, eseq, disklavier, clavinova, converter
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.4.1
 License: Apache License 2.0
 License URI: https://www.apache.org/licenses/LICENSE-2.0
 
@@ -21,7 +21,14 @@ Features:
 * Normal Disklavier FIL/ESQ, known Q11, and Clavinova/CVP MDA input.
 * Standard MIDI format 0 and format 1 input.
 * Disklavier FIL and Clavinova MDA output choices.
-* A checked-by-default Disklavier-ready ZIP option for MIDI-to-FIL batches, with generated PIANODIR.FIL and an optional disk title.
+* Updated Yamaha startup tempo, relative tempo, header meter, playback flags, and timed SysEx handling.
+* Original FIL/Q11/MDA header preservation through MIDI text metadata, with a clean-metadata option.
+* Classic Disklavier timing and Yamaha sustain/soft pedal layers for fresh MIDI, with separate timing and pedal preservation options.
+* Piano preview and performance comparisons before downloading.
+* Editable FIL and MIDI song titles and a Disklavier controller preview.
+* Local PIANODIR.FIL repair from existing FIL songs.
+* Disklavier-ready ZIP, FAT12 IMG and HFE downloads with automatic disk splitting.
+* Up to 150 songs per batch by default with automatic waiting and retries on HTTP 429 and 503.
 * Automatic silent-MIDI playback repair for a narrow legacy zero-volume condition, with an archival opt-out under Options.
 * Individual browser downloads and a client-built ZIP for completed batches, without retaining uploaded or converted files.
 * Native PHP conversion with no Python, shell, Composer, or external-service dependency.
@@ -47,15 +54,23 @@ No. Each file uses temporary storage for one request and its converted result is
 
 = Does this create a complete Disklavier floppy? =
 
-For a MIDI-to-FIL output batch, it can create a coordinated ZIP containing Disklavier FIL songs and a generated PIANODIR.FIL. It does not format or create a floppy-disk image. Extract or copy the files using the workflow appropriate for the target media. MDA output does not generate MUSIC.DIR; use APS MIDI Prep Tool for complete MDA disk and image workflows.
+Choose MIDI to E-SEQ, keep Disklavier FIL selected and leave the Disklavier-ready setting enabled. You can download a complete 720 KB FAT12 IMG, an HFE v1 for a compatible emulator, or a ZIP with FIL songs and PIANODIR.FIL. Each disk holds up to 60 songs and 707 KiB of song data after cluster rounding. Multiple disks download together in a ZIP. MDA output does not include MUSIC.DIR.
 
-= How does the Disklavier-ready ZIP work? =
+= How do I fix a missing or damaged PIANODIR.FIL? =
 
-Choose MIDI to E-SEQ and leave Disklavier FIL selected. Under Options, Prepare a Disklavier-ready set is checked by default, and an optional disk/album title can be entered. The title supports up to 64 ASCII characters; unsupported characters become ?. Use the arrow buttons beside selected files to set disk order. The batch download packages up to 60 successful songs in that visible order. It gives the packaged copies unique uppercase DOS 8.3 names, updates their internal filename keys to match, and adds PIANODIR.FIL. Individual song downloads remain unchanged. The ZIP and directory are built in the browser; converted files are not uploaded again.
+Choose Rebuild disk and select the original FIL songs. Include the old PIANODIR.FIL if available to recover readable titles and ordering by filename. Choose Rebuild directory, check the controller preview and adjust titles and order before downloading. The browser handles this locally. The catalog alone cannot restore missing song files.
+
+= Can I listen and edit before downloading? =
+
+Open Preview on a song. After conversion, compare the two performances and switch between them. Playback uses a synthesized piano and may differ from the target hardware. Edit the song title for FIL (32 characters) or MIDI (256 characters) using printable Latin-1 text. MDA has no embedded title field.
+
+= What happens when the server is busy? =
+
+The batch waits automatically on HTTP 429 and 503. It honors Retry-After, or waits progressively longer when a server supplies no useful delay. Keep the page open for the queue to resume. You can cancel pending uploads or manually retry a file after six unsuccessful retries.
 
 = Which MIDI files work? =
 
-Standard MIDI format 0 and format 1 with a PPQN timebase. Format 2 and SMPTE timebases are rejected.
+Standard MIDI format 0 and format 1 with a PPQN timebase. Format 2, SMPTE timebases and performances using multiple MIDI ports are rejected.
 
 = Why is the conversion progress indeterminate after upload? =
 
@@ -63,9 +78,29 @@ The binary conversion happens atomically during one PHP request. The plugin repo
 
 = What does automatic MIDI playback repair change? =
 
-For E-SEQ-to-MIDI conversion, repair is on by default. It changes an early channel-volume (CC7) value of zero to 100 only when notes follow on that channel before any non-zero volume restoration. This prevents otherwise silent playback in standards-compliant MIDI players. Open Options and turn it off when exact controller preservation is more important. It does not repair arbitrary corrupt or malformed MIDI files.
+E-SEQ to MIDI removes zero channel-volume messages through each channel’s first sounding note. It preserves later mutes, positive volume settings and channels without sounding notes. Turn repair off in Options to preserve every volume event.
 
 == Changelog ==
+
+= 1.4.1 =
+
+* Fixed the dark highlight some themes added to Preview & compare and Clear all on hover or focus.
+
+= 1.4.0 =
+
+* Updated the conversion engine to APS MIDI Prep Tool revision 659c981, including factory lengths, timing, pedal resets, port validation and startup mute handling.
+* Added synthesized piano playback, original and converted performance comparison, song title editing and controller preview.
+* Added local PIANODIR.FIL recovery, 720 KB IMG and HFE downloads and automatic disk splitting.
+* Added automatic queue pauses and retries for HTTP 429 and 503.
+
+= 1.3.0 =
+
+* Updated both conversion directions with the current APS MIDI Prep Tool header and tempo model.
+* Corrected zero-tempo handling, integer FB ratios, initial meter selection, and sixteen-channel playback flags.
+* Retained original FIL/Q11/MDA headers through archival MIDI metadata, including Q11 extension bytes and opaque flags.
+* Added MID2ESEQ-compatible timing and Yamaha detailed/binary pedal layers for fresh FIL output, with preservation options.
+* Preserved embedded SysEx delays as timed continuation packets and rejected unsafe escapes/interleaving.
+* Added 108 synthetic APS reference comparisons and focused header, timing, pedal, and parser regression coverage.
 
 = 1.2.0 =
 
@@ -89,6 +124,10 @@ For E-SEQ-to-MIDI conversion, repair is on by default. It changes an early chann
 * Added bounded parsers, structural validation, strict same-origin protection, database-backed admission control, and best-effort rate limiting.
 
 == Upgrade Notice ==
+
+= 1.3.0 =
+
+Fresh MIDI-to-FIL output now uses classic Disklavier timing and Yamaha pedal layers. Use Preserve MIDI timing and Preserve pedal messages under Options to retain the source representation. Returning E-SEQ MIDI preserves timing automatically. MIDI exports retain original E-SEQ headers by default; disable Retain original E-SEQ header for clean metadata.
 
 = 1.2.0 =
 

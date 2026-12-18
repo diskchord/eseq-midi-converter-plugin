@@ -4,6 +4,45 @@ All notable changes to E-SEQ MIDI Converter are documented here. The project fol
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-18
+
+### Fixed
+
+- Kept Preview & compare and Clear all transparent when WordPress themes apply dark button backgrounds on hover or focus.
+
+## [1.4.0] - 2026-12-17
+
+### Added
+
+- Browser piano playback and comparison of note order, relative onset timing, tempo, channel use and pedal messages.
+- Editable MIDI and FIL titles and a controller preview using the exported catalog.
+- Local directory reconstruction with optional title and order recovery from damaged PIANODIR.FIL records.
+- FAT12 IMG and HFE v1 exports with automatic splitting by cluster allocation and the 60-song directory limit.
+- Queue-wide waiting for HTTP 429 and 503, Retry-After headers for WordPress rate and admission limits, countdowns and bounded retries.
+
+### Changed
+
+- Updated conversion to APS MIDI Prep Tool revision `659c981`. Added factory FIL/Q11 length handling, pedal reset handling, single-port validation, same-tick timing fixes and edited note-channel mask updates.
+- Playback repair now removes startup CC7 zero events through each channel's first sounding note. Exact CC7 preservation is still available.
+- Raised the default browser selection limit from 50 to 150 songs. The 100 MiB batch ceiling and server limits remain unchanged.
+- Expanded the APS reference suite to 142 cases and added browser, disk readback and retry tests.
+
+## [1.3.0] - 2026-09-10
+
+### Changed
+
+- Ported the current APS MIDI Prep Tool E-SEQ model: Yamaha's zero/default tempo, variant-specific startup tempo, integer relative-tempo arithmetic, header meter, and same-tick precedence.
+- Fresh MIDI-to-FIL conversions now use MID2ESEQ 2.01 timing and Yamaha detailed/binary sustain and soft pedals. Added independent timing and pedal preservation options; recognized returning E-SEQ MIDI and MDA preserve timing/routing automatically.
+- Generated headers describe XG-On, detailed-pedal data, and all sixteen note channels. Ordinary controllers no longer claim note or pedal flags.
+- Default MIDI exports retain APS archival header records. Return conversions restore original FIL/Q11/MDA header fields with bounded validation, while MIDI tempo and timing edits remain authoritative. Added a clean-metadata opt-out.
+- Preserve delays within Yamaha SysEx as timed MIDI continuation packets. Reject standalone F7 escapes, incomplete messages, interleaved packets, and aggregate SysEx sizes over the existing limit.
+- Write seven-bit F3 delays, retain header-only meters, and stop reading each MIDI track at end-of-track while retaining other tracks' remaining events.
+
+### Added
+
+- Read-only `inspect_eseq()` API exposing original tempo bytes, factors, decoded header facts, and opaque fields.
+- Synthetic regression coverage and 108 committed golden comparisons with the current APS Python implementation, plus WordPress option and PIANODIR flag tests.
+
 ## [1.2.0] - 2026-07-13
 
 ### Added

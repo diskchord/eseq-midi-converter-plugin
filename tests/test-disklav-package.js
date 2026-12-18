@@ -142,9 +142,121 @@ test('PIANODIR validates missing, malformed, and MDA input', function () {
 
 	var mda = normalHeader();
 	mda.set([0xFE, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00], 0);
+	mda.set([0x80, 0, 0x21, 0, 0x30, 0, 0, 0], 0x17);
+	mda.set([0xF1, 0, 0x90, 60, 64], 0x57); // Strong header without a meter command.
 	assert.throws(function () {
-		disklav.buildPackage([{ name: 'CLP.MDA', bytes: mda }], {});
+		disklav.buildPackage([{ name: 'CLP.FIL', bytes: mda }], {});
 	}, /MUSIC\.DIR, not PIANODIR\.FIL/i);
+
+	var assisted = normalHeader();
+	assisted.set([0xF1, 0, 0xF9], 0x57);
+	assert.throws(function () {
+		disklav.buildPackage([{ name: 'CLP.mDa', bytes: assisted }]);
+	}, /MUSIC\.DIR/);
+	assert.doesNotThrow(function () {
+		disklav.buildPackage([{ name: 'CLP.FIL', bytes: assisted }]);
+		var q11 = q11Header();
+		q11.set([0xF1, 0, 0xF9], 0x57);
+		disklav.buildPackage([{ name: 'Q11.MDA', bytes: q11 }]);
+	});
+});
+
+test('saturated FIL lengths remain valid and preserve the performance', function () {
+	var large = new Uint8Array(131072);
+	large.set(normalHeader());
+	writeU16LE(large, 3, 0xFFFF);
+	large.set([0xF1, 0, 0x90, 60, 64, 0xF2], 0x77);
+	var result = disklav.buildPackage([{ name: 'TEST.FIL', bytes: large }]);
+	assert.deepStrictEqual(result.songs[0].bytes, large);
+	assert.deepStrictEqual(result.pianodir.slice(0x10, 0x60), large.slice(0x27, 0x77));
+});
+
+test('edited titles replace both fields without changing notes or the input song', function () {
+	var title = '  Caf\u00e9 du soir';
+	var expected = new Uint8Array(Buffer.from(title.padEnd(32), 'latin1'));
+	[normalHeader(), q11Header()].forEach(function (header) {
+		var source = new Uint8Array(2048);
+		source.set(header);
+		source.set([0x90, 60, 64, 0xF2], 0x200);
+		var before = source.slice();
+		var output = disklav.buildPackage([{
+			name: 'TEST.FIL', bytes: source, title: title, catalogTitle: disklav.titleBytes('Old title')
+		}]);
+		assert.deepStrictEqual(source, before);
+		assert.deepStrictEqual(output.songs[0].bytes.slice(0x57, 0x77), expected);
+		assert.deepStrictEqual(output.songs[0].bytes.slice(0x77), before.slice(0x77));
+		assert.deepStrictEqual(output.pianodir.slice(0x40, 0x60), expected);
+		assert.strictEqual(disklav.readField(expected), title);
+	});
+	assert.strictEqual(disklav.readField(disklav.titleBytes('')), '');
+	assert.strictEqual(disklav.readField(disklav.titleBytes('a'.repeat(32))), 'a'.repeat(32));
+	['b'.repeat(33), 'C\0D', 'Title\x7F', 'Euro \u20AC', '\u{1F3B5}'].forEach(function (bad) {
+		assert.throws(function () { disklav.titleBytes(bad); }, /32 printable Latin-1/);
+	});
+});
+
+test('recover a damaged directory without trusting stale flags, counts or totals', function () {
+	var rawTitle = new Uint8Array(Buffer.from('  Caf\u00e9\0opaque'.padEnd(32), 'latin1'));
+	var damaged = disklav.buildPackage([
+		{ name: 'TUNE~2.FIL', bytes: normalHeader(800), catalogTitle: rawTitle },
+		{ name: 'MISSING.FIL', bytes: normalHeader(900) },
+		{ name: 'OTHER.FIL', bytes: normalHeader(950) }
+	], { diskTitle: 'Recovered disk' }).pianodir;
+	damaged.fill(0, 0, 16);
+	damaged[0x10 + 0x2A] = 0xFE;
+	damaged[0x40 + 2 * 0x50] = 0x01; // Unreadable title in a matched record.
+	damaged.fill(0xFF, 0x1310, 0x1318);
+	var before = damaged.slice();
+	var songs = [
+		{ name: 'NEW.FIL', bytes: normalHeader(10) },
+		{ name: 'other.fil', bytes: normalHeader(20) },
+		{ name: 'disk/tune~2.FIL', bytes: normalHeader(30) }
+	];
+	var found = disklav.recoverCatalog(damaged, songs);
+	assert.strictEqual(found.matched, 2);
+	assert.deepStrictEqual(found.songs, [songs[2], songs[1], songs[0]]);
+	assert.strictEqual(found.diskTitle, 'Recovered disk');
+	assert.deepStrictEqual(found.titles.get(songs[2]), rawTitle);
+	assert.strictEqual(found.titles.size, 1);
+	var rebuilt = disklav.buildPackage(found.songs.map(function (song) {
+		return Object.assign({}, song, { catalogTitle: found.titles.get(song) });
+	}), { diskTitle: found.diskTitle });
+	assert.deepStrictEqual(damaged, before);
+	assert.strictEqual(rebuilt.songs[0].name, 'TUNE~2.FIL');
+	assert.deepStrictEqual(rebuilt.songs[0].bytes.slice(0x57), songs[2].bytes.slice(0x57));
+	assert.deepStrictEqual(rebuilt.pianodir.slice(0x40, 0x60), rawTitle);
+	assert.deepStrictEqual(rebuilt.pianodir.slice(0x90, 0xB0), songs[1].bytes.slice(0x57));
+	assert.strictEqual(rebuilt.pianodir[0x10 + 0x2A], songs[2].bytes[0x51]);
+	assert.strictEqual(readU32LE(rebuilt.pianodir, 0x1310), 60);
+	assert.strictEqual(readU16LE(rebuilt.pianodir, 0x1316), 4);
+});
+
+test('directory repair tolerates truncation, duplicate records and ambiguous names', function () {
+	var songs = [{ name: 'A.FIL' }, { name: 'B.FIL' }, { name: 'a.fil' }, { name: 'C.FIL' }];
+	var empty = disklav.recoverCatalog(new Uint8Array(0), songs);
+	assert.strictEqual(empty.matched, 0);
+	assert.deepStrictEqual(empty.songs, songs);
+	var truncated = new Uint8Array(0x10 + 3 * 0x50 + 0x40);
+	['A.FIL', 'C.FIL', 'C.FIL', 'B.FIL'].forEach(function (name, index) {
+		truncated.set(disklav.dosKey(name), 0x10 + index * 0x50);
+	});
+	writeAscii(truncated, 0x40 + 3 * 0x50, 'Partial title', 16);
+	var result = disklav.recoverCatalog(truncated, songs);
+	assert.strictEqual(result.matched, 2);
+	assert.deepStrictEqual(result.songs, [songs[3], songs[1], songs[0], songs[2]]);
+	assert.strictEqual(result.titles.size, 0);
+	assert.strictEqual(result.diskTitle, '');
+});
+
+test('repair keeps legal filenames and ignores erased titles and Unicode case expansions', function () {
+	var source = ['_01_.FIL', 'B#1.FIL', 'SS.FIL'].map(function (name) { return { name: name, bytes: normalHeader() }; });
+	var disk = disklav.buildPackage(source);
+	assert.deepStrictEqual(disk.songs.map(function (song) { return song.name; }), ['_01_.FIL', 'B#1.FIL', 'SS.FIL']);
+	disk.pianodir.fill(0xFF, 0x40, 0x60);
+	var result = disklav.recoverCatalog(disk.pianodir, [source[0], { name: 'ß.FIL' }]);
+	assert.strictEqual(result.matched, 1);
+	assert.strictEqual(result.titles.size, 0);
+	assert.strictEqual(disklav.buildPackage([{ name: 'ß.FIL', bytes: normalHeader() }]).songs[0].renamed, true);
 });
 
 test('PIANODIR accepts 60 songs and rejects 61', function () {
@@ -226,6 +338,19 @@ test('album title and catalog metadata match APS layout and normalization', func
 		{ catalogNumber: 'ab - 123c', diskTitle: 'T'.repeat(64) }
 	).pianodir.slice(0x12D0, 0x1310);
 	assert.strictEqual(ascii(longTitle), 'AB-123C ' + 'T'.repeat(56));
+});
+
+test('PIANODIR copies the full updated playback and opaque header fields', function () {
+	var source = new Uint8Array(SIMPLE_FIL_HEADER);
+	source[0x45] = 1;
+	source[0x51] = 1;
+	source[0x53] = 0x81;
+	source[0x54] = 9;
+	source[0x55] = 0x80;
+	var output = disklav.buildPackage([{ name: 'FLAGS.FIL', bytes: source }], {});
+	assert.deepStrictEqual(output.pianodir.slice(0x10, 0x60), output.songs[0].bytes.slice(0x27, 0x77));
+	assert.strictEqual(output.pianodir[0x10 + 0x45 - 0x27], 1);
+	assert.strictEqual(output.pianodir[0x10 + 0x55 - 0x27], 0x80);
 });
 
 test('Q11 records use the APS special record recipe', function () {

@@ -19,6 +19,9 @@ final class APS_EMC_Request_Handler {
 	/** @var APS_EMC_Request_Handler|null */
 	private static $instance = null;
 
+	/** @var int Seconds before the next request can be admitted. */
+	private $retry_after = 0;
+
 	/**
 	 * Get the singleton instance.
 	 *
@@ -61,6 +64,7 @@ final class APS_EMC_Request_Handler {
 	 * @return void
 	 */
 	public function handle() {
+		$this->retry_after = 0;
 		$reference      = strtolower( wp_generate_password( 8, false, false ) );
 		$admission_lock = null;
 
@@ -75,6 +79,9 @@ final class APS_EMC_Request_Handler {
 				throw new APS_EMC_Conversion_Exception( __( 'Choose a valid conversion direction.', 'eseq-midi-converter' ) );
 			}
 			$cc7 = $this->requested_cc7_policy( $direction );
+			$metadata = $this->requested_policy( 'metadata_policy', array( 'archival', 'clean' ), 'archival' );
+			$timing = $this->requested_policy( 'timing_policy', array( 'auto', 'preserve', 'mid2eseq' ), 'auto' );
+			$pedal = $this->requested_policy( 'pedal_policy', array( 'auto', 'preserve', 'yamaha' ), 'auto' );
 
 			if ( ! in_array( $container, array( 'fil', 'mda' ), true ) ) {
 				throw new APS_EMC_Conversion_Exception( __( 'Choose a valid E-SEQ output format.', 'eseq-midi-converter' ) );
@@ -88,12 +95,12 @@ final class APS_EMC_Request_Handler {
 			}
 
 			if ( 'eseq-to-midi' === $direction ) {
-				$output      = APS_EMC_Converter::eseq_to_midi( $bytes, $upload['name'], $cc7 );
+				$output      = APS_EMC_Converter::eseq_to_midi( $bytes, $upload['name'], $cc7, $metadata );
 				$output_name = $this->output_filename( $upload['name'], 'mid' );
 				$mime        = 'audio/midi';
 			} else {
 				$output_name = $this->output_filename( $upload['name'], $container );
-				$output      = APS_EMC_Converter::midi_to_eseq( $bytes, $output_name, $container, $cc7 );
+				$output      = APS_EMC_Converter::midi_to_eseq( $bytes, $output_name, $container, $cc7, $timing, $pedal );
 				$mime        = 'application/octet-stream';
 			}
 
@@ -147,29 +154,31 @@ final class APS_EMC_Request_Handler {
 		}
 	}
 
-	/**
-	 * Resolve the narrow silent-playback repair policy.
-	 *
-	 * E-SEQ-to-MIDI repairs are automatic unless an archival conversion opts
-	 * out. MIDI-to-E-SEQ remains byte-preserving for controller data because
-	 * the repair is intended for standards-compliant MIDI playback.
-	 *
-	 * @param string $direction Validated conversion direction.
-	 * @return string Converter CC7 policy.
-	 * @throws APS_EMC_Conversion_Exception When the submitted option is invalid.
-	 */
+	/** Validate an optional conversion policy without accepting array input. */
+	private function requested_policy( $name, $allowed, $default ) {
+		if ( ! isset( $_POST[ $name ] ) ) {
+			return $default;
+		}
+		$value = wp_unslash( $_POST[ $name ] );
+		if ( ! is_string( $value ) || ! in_array( $value, $allowed, true ) ) {
+			throw new APS_EMC_Conversion_Exception( __( 'Choose a valid conversion policy.', 'eseq-midi-converter' ) );
+		}
+		return $value;
+	}
+
+	/** Resolve MIDI playback repair; MIDI-to-E-SEQ always preserves CC7. */
 	private function requested_cc7_policy( $direction ) {
 		if ( 'eseq-to-midi' !== $direction ) {
 			return 'preserve';
 		}
 
 		if ( ! isset( $_POST['playback_fix'] ) ) {
-			return 'playback_fix_100';
+			return 'remove_startup_mutes';
 		}
 
 		$value = sanitize_text_field( wp_unslash( $_POST['playback_fix'] ) );
 		if ( '1' === $value ) {
-			return 'playback_fix_100';
+			return 'remove_startup_mutes';
 		}
 		if ( '0' === $value ) {
 			return 'preserve';
@@ -219,6 +228,7 @@ final class APS_EMC_Request_Handler {
 		$key     = 'aps_emc_rate_' . $hash;
 		$lock    = $this->acquire_db_lock( 'aps_emc_rate_' . $hash, 1 );
 		if ( false === $lock ) {
+			$this->retry_after = 2;
 			throw new APS_EMC_Conversion_Exception( __( 'Another conversion request is starting from this connection. Please retry in a moment.', 'eseq-midi-converter' ), 429 );
 		}
 
@@ -241,6 +251,9 @@ final class APS_EMC_Request_Handler {
 			}
 
 			if ( count( $timestamps ) >= $limit ) {
+				// The filter may have lowered the limit since these requests were admitted.
+				sort( $timestamps, SORT_NUMERIC );
+				$this->retry_after = $timestamps[ count( $timestamps ) - $limit ] - $cutoff;
 				throw new APS_EMC_Conversion_Exception( __( 'Too many files have been submitted from this connection. Please wait a few minutes and try again.', 'eseq-midi-converter' ), 429 );
 			}
 
@@ -285,6 +298,7 @@ final class APS_EMC_Request_Handler {
 		}
 
 		if ( $supported ) {
+			$this->retry_after = 3;
 			throw new APS_EMC_Conversion_Exception( __( 'The converter is busy right now. Please retry this file in a moment.', 'eseq-midi-converter' ), 503 );
 		}
 
@@ -458,6 +472,9 @@ final class APS_EMC_Request_Handler {
 	 * @return void
 	 */
 	private function send_error( $message, $status, $reference ) {
+		if ( $this->retry_after > 0 && in_array( $status, array( 429, 503 ), true ) ) {
+			header( 'Retry-After: ' . $this->retry_after );
+		}
 		wp_send_json_error(
 			array(
 				'message'   => wp_strip_all_tags( $message ),

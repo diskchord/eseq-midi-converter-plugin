@@ -107,7 +107,15 @@
 		this.root = root;
 		this.config = config;
 		this.strings = config.strings || {};
-		this.direction = config.direction === 'midi-to-eseq' ? 'midi-to-eseq' : 'eseq-to-midi';
+		this.direction = config.direction;
+		this.review = new window.APS_EMC_Review(this.strings);
+		this.images = window.APS_EMC_DiskImages;
+		this.performance = window.APS_EMC_Performance;
+		this.disks = [];
+		this.catalog = null;
+		this.cooldown = 0;
+		this.waitTimer = 0;
+		this.concurrency = config.concurrency;
 		this.items = [];
 		this.sequence = 0;
 		this.running = 0;
@@ -123,9 +131,20 @@
 		this.formatOptions = root.querySelector('[data-format-options]');
 		this.playbackOption = root.querySelector('[data-playback-option]');
 		this.playbackFix = root.querySelector('[data-playback-fix]');
+		this.headerOption = root.querySelector('[data-header-option]');
+		this.preserveHeader = root.querySelector('[data-preserve-header]');
+		this.disklavierConversionOptions = root.querySelector('[data-disklavier-conversion-options]');
+		this.preserveTiming = root.querySelector('[data-preserve-timing]');
+		this.preservePedals = root.querySelector('[data-preserve-pedals]');
 		this.pianodirOptions = root.querySelector('[data-pianodir-options]');
 		this.includePianodir = root.querySelector('[data-include-pianodir]');
-		this.pianodirMetadata = root.querySelector('[data-pianodir-metadata]');
+		this.wait = root.querySelector('[data-wait]');
+		this.exportFormat = root.querySelector('[data-export]');
+		this.diskPanel = root.querySelector('[data-disks]');
+		this.diskNumber = root.querySelector('[data-disk-number]');
+		this.trackNumber = root.querySelector('[data-track-number]');
+		this.previous = root.querySelector('[data-previous]');
+		this.next = root.querySelector('[data-next]');
 		this.diskTitle = root.querySelector('[data-disk-title]');
 		this.disklavPackage = window.APS_EMC_DisklavPackage || null;
 		this.notice = root.querySelector('[data-notice]');
@@ -146,6 +165,22 @@
 
 	Converter.prototype.bindEvents = function () {
 		var self = this;
+
+		this.diskNumber.addEventListener('change', function () {
+			self.trackNumber.selectedIndex = 0;
+			self.renderDisk();
+		});
+		this.trackNumber.addEventListener('change', function () { self.renderScreen(); });
+		this.previous.addEventListener('click', function () {
+			self.trackNumber.selectedIndex -= 1;
+			self.renderScreen();
+		});
+		this.next.addEventListener('click', function () {
+			self.trackNumber.selectedIndex += 1;
+			self.renderScreen();
+		});
+		this.exportFormat.addEventListener('change', function () { self.updateUI(); });
+		this.diskTitle.addEventListener('input', function () { self.updateUI(); });
 
 		this.chooseButton.addEventListener('click', function () {
 			self.fileInput.click();
@@ -175,7 +210,7 @@
 		});
 
 		this.dropzone.addEventListener('drop', function (event) {
-			if (!self.packaging && event.dataTransfer && event.dataTransfer.files) {
+			if (!self.fileInput.disabled && event.dataTransfer && event.dataTransfer.files) {
 				self.addFiles(event.dataTransfer.files);
 			}
 		});
@@ -249,65 +284,88 @@
 			}
 		});
 
-		window.addEventListener('beforeunload', function () {
-			self.items.forEach(function (item) {
-				if (item.objectUrl) {
-					URL.revokeObjectURL(item.objectUrl);
-				}
-			});
-		});
+		window.addEventListener('pagehide', function () { self.review.close(); });
 	};
 
 	Converter.prototype.setDirection = function (direction) {
-		if (direction === this.direction || (direction !== 'eseq-to-midi' && direction !== 'midi-to-eseq')) {
+		if (direction === this.direction || ['eseq-to-midi', 'midi-to-eseq', 'rebuild'].indexOf(direction) === -1) {
 			return;
 		}
-		if (this.items.length && !window.confirm(this.strings.directionConfirm)) {
+		if ((this.items.length || this.catalog) && !window.confirm(this.strings.directionConfirm)) {
 			return;
 		}
-		if (this.items.length) {
-			this.clearAll();
-		}
+		this.clearAll();
 		this.direction = direction;
 		this.syncDirection();
 	};
 
 	Converter.prototype.syncDirection = function () {
 		var toMidi = this.direction === 'eseq-to-midi';
+		var repair = this.direction === 'rebuild';
 		this.directionButtons.forEach(function (button) {
-			var active = button.getAttribute('data-direction') === (toMidi ? 'eseq-to-midi' : 'midi-to-eseq');
+			var active = button.getAttribute('data-direction') === this.direction;
 			button.classList.toggle('is-active', active);
 			button.setAttribute('aria-pressed', active ? 'true' : 'false');
-		});
-		this.fileInput.setAttribute('accept', toMidi ? '.fil,.mda,.esq,.eseq' : '.mid,.midi');
-		this.chooseButton.textContent = toMidi ? this.strings.chooseEseq : this.strings.chooseMidi;
-		this.dropTitle.textContent = toMidi ? this.strings.dropEseq : this.strings.dropMidi;
-		this.formatOptions.hidden = toMidi;
+		}, this);
+		this.fileInput.setAttribute('accept', repair ? '.fil' : (toMidi ? '.fil,.mda,.esq,.eseq' : '.mid,.midi'));
+		this.chooseButton.textContent = repair ? this.strings.chooseFil : (toMidi ? this.strings.chooseEseq : this.strings.chooseMidi);
+		this.dropTitle.textContent = repair ? this.strings.dropFil : (toMidi ? this.strings.dropEseq : this.strings.dropMidi);
+		this.root.querySelector('[data-options]').hidden = repair;
+		this.root.querySelector('[data-repair-help]').hidden = !repair;
+		this.convertButton.textContent = repair ? this.strings.rebuild : this.strings.convert;
+		this.formatOptions.hidden = toMidi || repair;
 		this.playbackOption.hidden = !toMidi;
+		this.headerOption.hidden = !toMidi;
 		this.syncPackageOptions();
-		this.refreshAllItems();
 		this.updateUI();
 	};
 
 	Converter.prototype.syncPackageOptions = function () {
 		var eligible = this.direction === 'midi-to-eseq' && this.getContainer() === 'fil';
-		if (this.pianodirOptions) {
-			this.pianodirOptions.hidden = !eligible;
-		}
-		if (this.pianodirMetadata) {
-			this.pianodirMetadata.hidden = !eligible || !this.includePianodir || !this.includePianodir.checked;
-		}
+		this.disklavierConversionOptions.hidden = !eligible;
+		this.pianodirOptions.hidden = !eligible;
 	};
 
 	Converter.prototype.isDisklavPackageSelected = function () {
-		return this.direction === 'midi-to-eseq'
-			&& this.getContainer() === 'fil'
-			&& this.includePianodir
-			&& this.includePianodir.checked;
+		return this.direction === 'rebuild' || (this.direction === 'midi-to-eseq'
+			&& this.getContainer() === 'fil' && this.includePianodir.checked);
+	};
+
+	Converter.prototype.readCatalog = function (file) {
+		var self = this;
+		this.catalog = file;
+		this.readingCatalog = true;
+		file.slice(0, this.disklavPackage.PIANODIR_SIZE).arrayBuffer().then(function (buffer) {
+			if (file !== self.catalog) {
+				return;
+			}
+			var songs = self.items.map(function (item) { return { name: item.file.name, item: item }; });
+			var recovered = self.disklavPackage.recoverCatalog(new Uint8Array(buffer), songs);
+			self.items = recovered.songs.map(function (song) {
+				var item = song.item;
+				item.catalogTitle = recovered.titles.get(song);
+				self.files.appendChild(item.row);
+				return item;
+			});
+			if (!self.diskTitle.value) {
+				self.diskTitle.value = recovered.diskTitle;
+			}
+			self.catalogInfo = replaceNumberedPlaceholders(self.strings.indexMatched, recovered.matched, songs.length);
+			self.refreshAllItems();
+		}).catch(function () {
+			if (file === self.catalog) {
+				self.catalogInfo = self.strings.indexFailed;
+			}
+		}).then(function () {
+			if (file === self.catalog) {
+				self.readingCatalog = false;
+				self.updateUI();
+			}
+		});
 	};
 
 	Converter.prototype.addFiles = function (fileList) {
-		if (this.packaging) {
+		if (this.fileInput.disabled) {
 			return;
 		}
 		var incoming = Array.prototype.slice.call(fileList || []);
@@ -315,6 +373,21 @@
 			return sum + item.file.size;
 		}, 0);
 		var problems = [];
+		var repair = this.direction === 'rebuild';
+		if (repair) {
+			// A corrupt index, including an empty one, is never treated as a song or uploaded.
+			incoming = incoming.filter(function (file) {
+				if (!/^pianodir\.fil$/i.test(file.name)) {
+					return true;
+				}
+				if (this.catalog || this.items.some(function (item) { return item.state !== 'queued'; })) {
+					problems.push(this.strings.invalidTypeFil);
+				} else {
+					this.catalog = file;
+				}
+				return false;
+			}, this);
+		}
 
 		for (var index = 0; index < incoming.length; index += 1) {
 			var file = incoming[index];
@@ -323,7 +396,7 @@
 				break;
 			}
 			if (!this.isAllowedExtension(file.name)) {
-				problems.push(this.direction === 'eseq-to-midi' ? this.strings.invalidTypeEseq : this.strings.invalidTypeMidi);
+				problems.push(repair ? this.strings.invalidTypeFil : (this.direction === 'eseq-to-midi' ? this.strings.invalidTypeEseq : this.strings.invalidTypeMidi));
 				continue;
 			}
 			if (file.size < 1 || file.size > this.config.maxFileBytes) {
@@ -342,13 +415,11 @@
 				conversionRequested: this.started && !this.cancelled,
 				progress: 0,
 				error: '',
-				xhr: null,
-				objectUrl: '',
+				request: null,
+				retries: 0,
 				blob: null,
 				outputName: this.predictedOutputName(file.name),
 				outputContainer: '',
-				removed: false,
-				settled: false,
 				lastAnnouncedState: '',
 				row: null
 			};
@@ -358,6 +429,13 @@
 			totalBytes += file.size;
 		}
 
+		if (this.catalog && this.items.every(function (item) { return item.state === 'queued'; })) {
+			if (this.items.length) {
+				this.readCatalog(this.catalog);
+			} else {
+				problems.push(this.strings.indexOnly);
+			}
+		}
 		if (problems.length) {
 			this.showNotice(problems.filter(function (value, position, array) {
 				return array.indexOf(value) === position;
@@ -374,6 +452,9 @@
 	};
 
 	Converter.prototype.isAllowedExtension = function (filename) {
+		if (this.direction === 'rebuild') {
+			return /\.fil$/i.test(filename);
+		}
 		var match = String(filename || '').toLowerCase().match(/\.([^.]+)$/);
 		if (!match) {
 			return false;
@@ -404,7 +485,7 @@
 		var heading = createElement('div', 'aps-emc__file-heading');
 		var name = createElement('strong', 'aps-emc__filename', item.file.name);
 		name.title = item.file.name;
-		var badge = createElement('span', 'aps-emc__badge', this.direction === 'eseq-to-midi' ? 'E-SEQ → MIDI' : 'MIDI → E-SEQ');
+		var badge = createElement('span', 'aps-emc__badge', this.direction === 'rebuild' ? 'FIL' : (this.direction === 'eseq-to-midi' ? 'E-SEQ → MIDI' : 'MIDI → E-SEQ'));
 		heading.appendChild(name);
 		heading.appendChild(badge);
 
@@ -438,6 +519,7 @@
 		actions.setAttribute('data-item-actions', '');
 		row.appendChild(content);
 		row.appendChild(actions);
+		this.review.add(item, row);
 
 		this.refreshItem(item, row);
 		return row;
@@ -454,7 +536,11 @@
 		var error = row.querySelector('[data-item-error]');
 		var actions = row.querySelector('[data-item-actions]');
 		var announcement = row.querySelector('[data-item-announcement]');
-		var statusText = item.conversionRequested ? this.strings.queued : this.strings.readyToConvert;
+		var repair = this.direction === 'rebuild';
+		var statusText = item.conversionRequested ? this.strings.queued : (repair ? this.strings.readyToCheck : this.strings.readyToConvert);
+		if (item.state === 'queued' && item.retries) {
+			statusText = this.strings.retrying;
+		}
 
 		progress.classList.remove('is-indeterminate');
 		progress.setAttribute('value', String(item.progress || 0));
@@ -463,7 +549,7 @@
 				statusText = this.strings.uploading + ' ' + Math.round(item.progress) + '%';
 				break;
 			case 'converting':
-				statusText = this.strings.converting;
+				statusText = repair ? this.strings.checking : this.strings.converting;
 				progress.removeAttribute('value');
 				progress.classList.add('is-indeterminate');
 				break;
@@ -472,7 +558,7 @@
 				progress.value = 100;
 				break;
 			case 'failed':
-				statusText = this.strings.failed;
+				statusText = repair ? this.strings.checkFailed : this.strings.failed;
 				progress.value = 0;
 				break;
 			case 'cancelled':
@@ -497,7 +583,7 @@
 		if (item.state === 'failed' || item.state === 'cancelled') {
 			actions.appendChild(this.itemButton(item, 'retry', this.strings.retry, 'aps-emc__item-button'));
 		}
-		if (item.state === 'queued' && this.isDisklavPackageSelected()) {
+		if (this.isDisklavPackageSelected() && (item.state === 'queued' || item.state === 'ready')) {
 			var itemIndex = this.items.indexOf(item);
 			var moveUp = this.itemButton(item, 'move-up', '↑', 'aps-emc__item-button aps-emc__item-button--order');
 			var moveDown = this.itemButton(item, 'move-down', '↓', 'aps-emc__item-button aps-emc__item-button--order');
@@ -544,7 +630,7 @@
 	};
 
 	Converter.prototype.moveItem = function (item, delta) {
-		if (!this.isDisklavPackageSelected() || this.items.some(function (candidate) { return candidate.state !== 'queued'; })) {
+		if (!this.isDisklavPackageSelected() || this.started || this.packaging || this.readingCatalog) {
 			return;
 		}
 		var from = this.items.indexOf(item);
@@ -561,6 +647,7 @@
 			this.files.appendChild(candidate.row);
 		}, this);
 		this.syncMoveButtons(false);
+		this.updateDisks();
 		var announcement = item.row.querySelector('[data-item-announcement]');
 		if (announcement) {
 			announcement.textContent = item.file.name + ': ' + replaceNumberedPlaceholders(this.strings.movedPosition, to + 1, this.items.length);
@@ -577,11 +664,12 @@
 		var hasQueued = this.items.some(function (item) {
 			return item.state === 'queued';
 		});
-		if (!hasQueued) {
+		if (!hasQueued || this.readingCatalog) {
 			this.showNotice(this.strings.noneSelected);
 			return;
 		}
 		this.hideNotice();
+		this.concurrency = this.config.concurrency;
 		this.started = true;
 		this.cancelled = false;
 		this.items.forEach(function (item) {
@@ -595,149 +683,172 @@
 		this.pump();
 	};
 
+	// A shared deadline holds the entire queue, including untouched files. Concurrent
+	// 429s can extend it, but a shorter response never brings the next upload forward.
+	Converter.prototype.defer = function (item, xhr) {
+		var now = Date.now();
+		var header = String(xhr.getResponseHeader('Retry-After') || '').trim();
+		var delay = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - now;
+		if (!Number.isFinite(delay) || delay <= 0) {
+			delay = (xhr.status === 429 ? 10000 : 2000) * Math.pow(2, item.retries);
+		}
+		this.cooldown = Math.max(this.cooldown, now + Math.max(1000, delay) + Math.random() * 500);
+		this.concurrency = 1;
+		item.progress = 0;
+		if (item.retries >= 6) {
+			item.state = 'failed';
+			item.error = this.strings.retryLimit;
+		} else {
+			item.retries += 1;
+			item.state = 'queued';
+		}
+	};
+
 	Converter.prototype.pump = function () {
+		var self = this;
+		window.clearTimeout(this.waitTimer);
+		this.wait.hidden = true;
 		if (!this.started || this.cancelled) {
 			return;
 		}
-		while (this.running < this.config.concurrency) {
-			var next = this.items.find(function (item) {
-				return item.state === 'queued' && !item.removed;
-			});
+		while (this.running < this.concurrency) {
+			var next = this.items.find(function (item) { return item.state === 'queued'; });
 			if (!next) {
+				if (!this.running) {
+					this.started = false;
+				}
 				break;
+			}
+			var remaining = this.direction === 'rebuild' ? 0 : this.cooldown - Date.now();
+			if (remaining > 0) {
+				var seconds = Math.ceil(remaining / 1000);
+				var time = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+				this.wait.hidden = false;
+				this.wait.textContent = this.strings.wait.replace('%s', time);
+				this.waitTimer = window.setTimeout(function () { self.pump(); }, Math.min(remaining, 1000));
+				return;
 			}
 			this.convertItem(next);
 		}
-		if (this.running === 0 && !this.items.some(function (item) { return item.state === 'queued'; })) {
-			this.started = false;
-			this.updateUI();
-		}
+		this.updateUI();
 	};
 
 	Converter.prototype.convertItem = function (item) {
 		var self = this;
-		var xhr = new XMLHttpRequest();
-		var form = new FormData();
-		var container = this.getContainer();
-		item.xhr = xhr;
-		item.settled = false;
+		var repair = this.direction === 'rebuild';
+		var container = repair ? 'fil' : this.getContainer();
+		var request = repair ? {} : new XMLHttpRequest();
+		item.request = request;
 		item.conversionRequested = true;
-		item.state = 'uploading';
+		item.state = repair ? 'converting' : 'uploading';
 		item.progress = 0;
 		item.error = '';
-		item.outputName = this.predictedOutputName(item.file.name);
-		item.outputContainer = this.direction === 'midi-to-eseq' ? container : '';
+		item.outputContainer = this.direction === 'eseq-to-midi' ? 'mid' : container;
 		this.running += 1;
 		this.refreshItem(item);
-		this.updateUI();
 
+		// Aborts can race with Blob reads or a manual retry. Only this attempt
+		// may settle its slot, and only while it still owns the row.
+		function finish(error) {
+			if (item.request !== request) {
+				return;
+			}
+			item.request = null;
+			self.running -= 1;
+			if (error) {
+				item.state = 'failed';
+				item.error = error;
+			}
+			self.refreshItem(item);
+			self.updateUI();
+			self.pump();
+		}
+		function accept(blob, name) {
+			blob.arrayBuffer().then(function (buffer) {
+				if (item.request !== request) {
+					return;
+				}
+				var bytes = new Uint8Array(buffer);
+				if (repair) {
+					var format = self.performance.analyze(bytes, name, false).format;
+					if (format !== 'FIL' && format !== 'Q11') {
+						throw new Error();
+					}
+				}
+				if (item.outputContainer === 'mid') {
+					item.title = self.performance.midiTitle(bytes);
+				} else {
+					if (bytes[0] !== 0xFE || String.fromCharCode.apply(null, bytes.subarray(7, 15)) !== 'COM-ESEQ') {
+						throw new Error();
+					}
+					if (item.outputContainer === 'fil') {
+						item.header = bytes.slice(0, 0x77);
+						var embedded = self.performance.eseqTitle(bytes, name);
+						item.title = item.catalogTitle ? self.disklavPackage.readField(item.catalogTitle) : embedded;
+					}
+				}
+				item.blob = blob;
+				item.outputName = name;
+				item.state = 'ready';
+				item.progress = 100;
+				self.addTitle(item);
+				self.review.ready(item);
+				finish();
+			}).catch(function () { finish(repair ? self.strings.badFil : self.strings.genericError); });
+		}
+		if (repair) {
+			accept(item.file, item.file.name);
+			return;
+		}
+
+		var xhr = request;
+		var form = new FormData();
 		form.append('action', this.config.action);
 		form.append('direction', this.direction);
 		form.append('container', container);
 		if (this.direction === 'eseq-to-midi') {
-			form.append('playback_fix', this.playbackFix && this.playbackFix.checked ? '1' : '0');
+			form.append('playback_fix', this.playbackFix.checked ? '1' : '0');
+			form.append('metadata_policy', this.preserveHeader.checked ? 'archival' : 'clean');
+		} else {
+			form.append('timing_policy', this.preserveTiming.checked ? 'preserve' : 'auto');
+			form.append('pedal_policy', this.preservePedals.checked ? 'preserve' : 'auto');
 		}
 		form.append('source', item.file, item.file.name);
-
 		xhr.open('POST', this.config.endpoint, true);
 		xhr.responseType = 'blob';
 		xhr.timeout = this.config.timeout;
 		xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
-
 		xhr.upload.addEventListener('progress', function (event) {
-			if (event.lengthComputable && !item.removed) {
+			if (event.lengthComputable && item.request === xhr) {
 				item.progress = Math.min(100, (event.loaded / event.total) * 100);
 				self.refreshItem(item);
 			}
 		});
-
 		xhr.upload.addEventListener('load', function () {
-			if (!item.removed && item.state === 'uploading') {
+			if (item.request === xhr) {
 				item.state = 'converting';
-				item.progress = 100;
 				self.refreshItem(item);
-				self.updateUI();
 			}
 		});
-
 		xhr.addEventListener('load', function () {
-			if (item.removed) {
-				self.finishRequest(item);
+			if (item.request !== xhr) {
 				return;
 			}
-			var outputName = self.responseFilename(xhr);
-			if (self.isSuccessfulResponse(xhr, outputName)) {
-				self.validateOutputBlob(xhr.response).then(function (valid) {
-					if (item.removed || item.state === 'cancelled' || self.cancelled) {
-						if (!item.removed) {
-							item.state = 'cancelled';
-							item.error = '';
-							self.refreshItem(item);
-						}
-						self.finishRequest(item);
-						return;
-					}
-					if (!valid) {
-						item.state = 'failed';
-						item.error = self.strings.genericError;
-						self.refreshItem(item);
-						self.finishRequest(item);
-						return;
-					}
-					if (item.objectUrl) {
-						URL.revokeObjectURL(item.objectUrl);
-					}
-					item.blob = xhr.response;
-					item.objectUrl = URL.createObjectURL(item.blob);
-					item.outputName = outputName;
-					item.state = 'ready';
-					item.progress = 100;
-					self.refreshItem(item);
-					self.finishRequest(item);
-				}).catch(function () {
-					item.state = self.cancelled ? 'cancelled' : 'failed';
-					item.error = self.cancelled ? '' : self.strings.genericError;
-					self.refreshItem(item);
-					self.finishRequest(item);
-				});
+			if (xhr.status === 429 || xhr.status === 503) {
+				self.defer(item, xhr);
+				finish();
 				return;
 			}
-
-			self.readErrorResponse(xhr).then(function (message) {
-				item.state = 'failed';
-				item.error = message;
-				self.refreshItem(item);
-				self.finishRequest(item);
-			});
-		});
-
-		xhr.addEventListener('error', function () {
-			if (!item.removed) {
-				item.state = 'failed';
-				item.error = self.strings.networkError;
-				self.refreshItem(item);
+			var name = self.responseFilename(xhr);
+			if (self.isSuccessfulResponse(xhr, name)) {
+				accept(xhr.response, name);
+			} else {
+				self.readErrorResponse(xhr).then(finish, function () { finish(self.strings.genericError); });
 			}
-			self.finishRequest(item);
 		});
-
-		xhr.addEventListener('timeout', function () {
-			if (!item.removed) {
-				item.state = 'failed';
-				item.error = self.strings.timeoutError;
-				self.refreshItem(item);
-			}
-			self.finishRequest(item);
-		});
-
-		xhr.addEventListener('abort', function () {
-			if (!item.removed) {
-				item.state = 'cancelled';
-				item.error = '';
-				self.refreshItem(item);
-			}
-			self.finishRequest(item);
-		});
-
+		xhr.addEventListener('error', function () { finish(self.strings.networkError); });
+		xhr.addEventListener('timeout', function () { finish(self.strings.timeoutError); });
+		xhr.addEventListener('abort', function () { finish(self.strings.networkError); });
 		xhr.send(form);
 	};
 
@@ -783,65 +894,36 @@
 		return contentType === expected;
 	};
 
-	Converter.prototype.validateOutputBlob = function (blob) {
-		var direction = this.direction;
-		return blob.slice(0, 16).arrayBuffer().then(function (buffer) {
-			var bytes = new Uint8Array(buffer);
-			if (direction === 'eseq-to-midi') {
-				return bytes.length >= 4 && bytes[0] === 0x4D && bytes[1] === 0x54 && bytes[2] === 0x68 && bytes[3] === 0x64;
-			}
-			var signature = [0x43, 0x4F, 0x4D, 0x2D, 0x45, 0x53, 0x45, 0x51];
-			if (bytes.length < 15 || bytes[0] !== 0xFE) {
-				return false;
-			}
-			for (var index = 0; index < signature.length; index += 1) {
-				if (bytes[index + 7] !== signature[index]) {
-					return false;
-				}
-			}
-			return true;
-		});
-	};
-
-	Converter.prototype.finishRequest = function (item) {
-		if (item.settled) {
-			return;
-		}
-		item.settled = true;
-		item.xhr = null;
-		this.running = Math.max(0, this.running - 1);
-		this.updateUI();
-		this.pump();
-	};
-
 	Converter.prototype.cancelBatch = function () {
 		this.cancelled = true;
 		this.started = false;
+		window.clearTimeout(this.waitTimer);
+		this.wait.hidden = true;
 		this.items.forEach(function (item) {
-			if (item.state === 'queued') {
-				item.state = 'cancelled';
-				this.refreshItem(item);
-			} else if (item.xhr) {
+			var request = item.request;
+			if (item.state === 'queued' || request) {
+				item.request = null;
 				item.state = 'cancelled';
 				item.error = '';
 				this.refreshItem(item);
-				item.xhr.abort();
+				if (request && request.abort) {
+					request.abort();
+				}
 			}
 		}, this);
+		this.running = 0;
 		this.updateUI();
 	};
 
 	Converter.prototype.retryItem = function (item) {
-		if (item.objectUrl) {
-			URL.revokeObjectURL(item.objectUrl);
-			item.objectUrl = '';
+		if (item.state !== 'failed' && item.state !== 'cancelled') {
+			return;
 		}
-		item.blob = null;
 		item.state = 'queued';
 		item.conversionRequested = true;
+		item.retries = 0;
 		item.progress = 0;
 		item.error = '';
-		item.settled = false;
 		this.refreshItem(item);
 		this.started = true;
 		this.cancelled = false;
@@ -851,165 +933,276 @@
 	};
 
 	Converter.prototype.removeItem = function (item) {
-		item.removed = true;
-		if (item.xhr) {
-			item.xhr.abort();
+		if (item.request) {
+			return;
 		}
-		if (item.objectUrl) {
-			URL.revokeObjectURL(item.objectUrl);
+		if (this.review.current === item) {
+			this.review.close();
 		}
-		item.blob = null;
-		if (item.row && item.row.parentNode) {
-			item.row.parentNode.removeChild(item.row);
+		item.row.remove();
+		this.items = this.items.filter(function (candidate) { return candidate !== item; });
+		if (!this.items.length) {
+			this.clearAll();
+			return;
 		}
-		this.items = this.items.filter(function (candidate) {
-			return candidate !== item;
-		});
-		this.refreshAllItems();
 		this.updateUI();
+		this.pump();
 	};
 
 	Converter.prototype.clearAll = function () {
-		this.cancelled = true;
-		this.started = false;
-		this.items.forEach(function (item) {
-			item.removed = true;
-			if (item.xhr) {
-				item.xhr.abort();
-			}
-			if (item.objectUrl) {
-				URL.revokeObjectURL(item.objectUrl);
-			}
-			item.blob = null;
-		});
+		this.cancelBatch();
+		this.review.close();
 		this.items = [];
-		while (this.files.firstChild) {
-			this.files.removeChild(this.files.firstChild);
-		}
+		this.catalog = null;
+		this.catalogInfo = '';
+		this.readingCatalog = false;
+		this.diskTitle.value = '';
+		this.exportFormat.value = 'zip';
+		this.files.textContent = '';
+		this.diskNumber.textContent = this.trackNumber.textContent = '';
 		this.hideNotice();
 		this.updateUI();
 	};
 
-	Converter.prototype.downloadItem = function (item) {
-		if (!item.objectUrl) {
+	Converter.prototype.addTitle = function (item) {
+		var self = this;
+		var label = createElement('label', 'aps-emc__song-title');
+		item.row.insertBefore(label, item.review.toggle.parentNode);
+		if (item.outputContainer === 'mda') {
+			label.textContent = this.strings.noTitle;
 			return;
 		}
+		var input = item.titleInput = document.createElement('input');
+		input.type = 'text';
+		input.autocomplete = 'off';
+		input.maxLength = item.outputContainer === 'fil' ? 32 : 256;
+		input.value = item.title;
+		var initial = input.value;
+		input.setAttribute('aria-label', this.strings.songTitle + ' · ' + item.file.name);
+		label.appendChild(createElement('span', '', this.strings.songTitle));
+		label.appendChild(input);
+		var hint = createElement('small');
+		label.appendChild(hint);
+		function edited() {
+			item.edit = input.value === initial ? undefined : input.value;
+			input.setCustomValidity(item.edit && /[^\x20-\x7e\xa0-\xff]/.test(item.edit) ? self.strings.titleError : '');
+			input.setAttribute('aria-invalid', String(!input.validity.valid));
+			hint.textContent = input.validationMessage || (item.catalogTitle && item.edit === undefined ? self.strings.catalogTitle : '');
+			hint.hidden = !hint.textContent;
+			self.updateUI();
+		}
+		input.addEventListener('input', edited);
+		edited();
+	};
+
+	Converter.prototype.editedBlob = function (item) {
+		if (item.edit === undefined) {
+			return Promise.resolve(item.blob);
+		}
+		var title = item.edit;
+		if (item.outputContainer === 'fil') {
+			var field = this.disklavPackage.titleBytes(title);
+			return Promise.resolve(new Blob([item.blob.slice(0, 0x57), field, item.blob.slice(0x77)], { type: item.blob.type }));
+		}
+		var performance = this.performance;
+		return item.blob.arrayBuffer().then(function (buffer) {
+			return new Blob([performance.setMidiTitle(new Uint8Array(buffer), title)], { type: 'audio/midi' });
+		});
+	};
+
+	function saveBlob(blob, name) {
+		var url = URL.createObjectURL(blob);
 		var anchor = document.createElement('a');
-		anchor.href = item.objectUrl;
-		anchor.download = item.outputName;
+		anchor.href = url;
+		anchor.download = name;
 		anchor.style.display = 'none';
 		document.body.appendChild(anchor);
 		anchor.click();
 		anchor.remove();
+		window.setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+	}
+
+	Converter.prototype.downloadItem = function (item) {
+		var self = this;
+		if (item.titleInput && !item.titleInput.reportValidity()) {
+			return;
+		}
+		this.editedBlob(item).then(function (blob) {
+			saveBlob(blob, item.outputName);
+		}).catch(function () { self.showNotice(self.strings.genericError); });
 	};
 
-	Converter.prototype.downloadAll = function () {
+	// Preview and export share the same prepared headers and catalog bytes.
+	Converter.prototype.updateDisks = function () {
 		var self = this;
-		var completed = this.items.filter(function (item) {
-			return item.state === 'ready' && item.blob;
+		var info = this.root.querySelector('[data-disk-info]');
+		var content = this.root.querySelector('[data-disk-content]');
+		var completed = this.items.filter(function (item) { return item.state === 'ready'; });
+		this.disks = [];
+		this.diskPanel.hidden = !this.isDisklavPackageSelected() || !completed.length || this.started
+			|| this.items.some(function (item) { return item.state === 'queued'; });
+		this.exportFormat.hidden = this.diskPanel.hidden;
+		if (this.diskPanel.hidden) {
+			return;
+		}
+		content.hidden = true;
+		info.textContent = '';
+		try {
+			this.disks = this.images.plan(completed).map(function (items) {
+				var originals = items.map(function (item) {
+					return { name: item.outputName, bytes: item.header, title: item.edit, catalogTitle: item.catalogTitle };
+				});
+				var disk = self.disklavPackage.buildPackage(originals, { diskTitle: self.diskTitle.value });
+				disk.items = items;
+				return disk;
+			});
+		} catch (error) {
+			info.textContent = error.code === 'tooLarge' ? error.song.outputName + ' · ' + this.strings.oversize : this.strings.disklavPackageError;
+			this.exportFormat.hidden = true;
+			return;
+		}
+		var renamed = this.disks.some(function (disk) {
+			return disk.songs.some(function (song) { return song.renamed; });
 		});
-		if (!completed.length || this.downloadAllButton.disabled || this.packaging) {
-			return;
+		if (renamed && this.direction === 'rebuild') {
+			info.textContent = this.strings.renamed;
 		}
-
-		var packageSelected = this.isDisklavPackageSelected() && completed.every(function (item) {
-			return item.outputContainer === 'fil';
+		var indexAllowed = !renamed && this.direction === 'rebuild' && this.disks.length === 1;
+		this.exportFormat.querySelector('[value="index"]').hidden = !indexAllowed;
+		if (!indexAllowed && this.exportFormat.value === 'index') {
+			this.exportFormat.value = 'zip';
+		}
+		content.hidden = false;
+		var current = this.diskNumber.selectedIndex;
+		this.diskNumber.textContent = '';
+		this.disks.forEach(function (disk, index) {
+			self.diskNumber.add(new Option(replaceNumberedPlaceholders(self.strings.disk, index + 1, self.disks.length), String(index)));
 		});
-		if (packageSelected && (this.running > 0 || this.items.some(function (item) { return item.state === 'queued'; }))) {
-			return;
-		}
-		if (packageSelected && completed.length > 60) {
-			this.showNotice(this.strings.disklavTooMany);
-			return;
-		}
-		if (packageSelected && this.items.some(function (item) { return item.state !== 'ready'; }) && !window.confirm(this.strings.partialDisklavConfirm)) {
-			return;
-		}
-		if (packageSelected && !this.disklavPackage) {
-			this.showNotice(this.strings.disklavPackageError);
-			return;
-		}
+		this.diskNumber.selectedIndex = Math.max(0, Math.min(current, this.disks.length - 1));
+		this.renderDisk();
+	};
 
+	Converter.prototype.renderDisk = function () {
+		var disk = this.disks[this.diskNumber.selectedIndex];
+		var used = this.images.used(disk.items);
+		this.root.querySelector('[data-disk-usage]').textContent = replaceNumberedPlaceholders(
+			this.strings.diskUsage, used / 1024, this.images.capacity / 1024
+		);
+		var current = this.trackNumber.selectedIndex;
+		this.trackNumber.textContent = '';
+		disk.songs.forEach(function (song, index) {
+			var title = this.disklavPackage.readField(song.record.subarray(0x30)) || this.strings.untitled;
+			this.trackNumber.add(new Option(String(index + 1).padStart(2, '0') + '  ' + title, String(index)));
+		}, this);
+		this.trackNumber.selectedIndex = Math.max(0, Math.min(current, disk.songs.length - 1));
+		this.renderScreen();
+	};
+
+	Converter.prototype.renderScreen = function () {
+		var disk = this.disks[this.diskNumber.selectedIndex];
+		var track = this.trackNumber.selectedIndex;
+		this.root.querySelector('[data-screen-label]').textContent =
+			this.disklavPackage.readField(disk.pianodir.subarray(0x12D0, 0x1310)) || this.diskNumber.selectedOptions[0].text;
+		this.root.querySelector('[data-screen-song]').textContent = this.trackNumber.selectedOptions[0].textContent;
+		this.root.querySelector('[data-screen-name]').textContent = disk.songs[track].name;
+		this.previous.disabled = track === 0;
+		this.next.disabled = track === disk.songs.length - 1;
+	};
+
+	Converter.prototype.downloadAll = async function () {
+		var self = this;
+		var completed = this.items.filter(function (item) { return item.state === 'ready' && item.blob; });
+		if (!completed.length || this.downloadAllButton.disabled || this.downloadAllButton.hidden || this.packaging) {
+			return;
+		}
+		if (completed.some(function (item) { return item.titleInput && !item.titleInput.reportValidity(); })) {
+			return;
+		}
+		var packageSelected = this.isDisklavPackageSelected();
+		if (packageSelected && completed.length !== this.items.length && !window.confirm(this.strings.partialDisklavConfirm)) {
+			return;
+		}
 		this.hideNotice();
-		var snapshot = completed.map(function (item) {
-			return { name: item.outputName, blob: item.blob };
-		});
-		var diskTitle = this.diskTitle ? this.diskTitle.value : '';
-		var task = packageSelected
-			? this.buildDisklavSet(snapshot, diskTitle)
-			: this.buildZipEntries(snapshot);
-
 		this.packaging = true;
 		this.downloadAllButton.setAttribute('aria-busy', 'true');
 		this.downloadAllButton.setAttribute(
 			'aria-label',
-			this.downloadAllButton.textContent + ': ' + (packageSelected ? this.strings.preparingDisklavSet : this.strings.preparingZip)
+			this.downloadAllButton.textContent + ' · ' + (packageSelected ? this.strings.preparingDisklavSet : this.strings.preparingZip)
 		);
 		this.packagingTimer = window.setTimeout(function () {
-			if (self.packaging) {
-				self.downloadAllButton.classList.add('is-packaging');
-			}
+			self.downloadAllButton.classList.add('is-packaging');
 		}, 180);
 		this.updateUI();
-		task.then(function (archive) {
-			var url = URL.createObjectURL(archive);
-			var anchor = document.createElement('a');
-			anchor.href = url;
-			anchor.download = packageSelected
-				? (self.config.disklavArchiveName || 'disklavier-eseq-set.zip')
-				: (self.config.archiveName || 'eseq-midi-conversions.zip');
-			anchor.style.display = 'none';
-			document.body.appendChild(anchor);
-			anchor.click();
-			anchor.remove();
-			window.setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
-		}).catch(function () {
-			self.showNotice(packageSelected ? self.strings.disklavPackageError : self.strings.zipError);
-		}).then(function () {
-			self.packaging = false;
-			window.clearTimeout(self.packagingTimer);
-			self.packagingTimer = 0;
-			self.downloadAllButton.classList.remove('is-packaging');
-			self.downloadAllButton.removeAttribute('aria-busy');
-			self.downloadAllButton.removeAttribute('aria-label');
-			self.updateUI();
-		});
+		try {
+			if (packageSelected) {
+				await this.downloadDisks(this.disks, this.exportFormat.value);
+			} else {
+				var entries = [];
+				for (var item of completed) {
+					entries.push({ name: item.outputName, blob: await this.editedBlob(item) });
+				}
+				saveBlob(await this.buildZipEntries(entries), this.config.archiveName);
+			}
+		} catch (error) {
+			this.showNotice(packageSelected ? this.strings.disklavPackageError : this.strings.zipError);
+		} finally {
+			this.packaging = false;
+			window.clearTimeout(this.packagingTimer);
+			this.downloadAllButton.classList.remove('is-packaging');
+			this.downloadAllButton.removeAttribute('aria-busy');
+			this.downloadAllButton.removeAttribute('aria-label');
+			this.updateUI();
+		}
 	};
 
-	Converter.prototype.buildDisklavSet = function (entries, diskTitle) {
-		var self = this;
-		var headerSongs = [];
-		var chain = Promise.resolve();
-		entries.forEach(function (entry) {
-			chain = chain.then(function () {
-				return entry.blob.slice(0, 0x77).arrayBuffer();
-			}).then(function (buffer) {
-				headerSongs.push({ name: entry.name, bytes: new Uint8Array(buffer) });
+	Converter.prototype.downloadDisks = async function (disks, format) {
+		if (!disks.length) {
+			throw new Error('No disks prepared.');
+		}
+		if (format === 'index') {
+			saveBlob(new Blob([disks[0].pianodir]), 'PIANODIR.FIL');
+			return;
+		}
+		var entries = [];
+		for (var index = 0; index < disks.length; index += 1) {
+			var disk = disks[index];
+			var number = String(index + 1).padStart(2, '0');
+			var files = [{ name: 'PIANODIR.FIL', bytes: disk.pianodir }];
+			disk.songs.forEach(function (song, position) {
+				var source = disk.items[position].blob;
+				files.push({ name: song.name, blob: new Blob([song.bytes, source.slice(0x77)]) });
 			});
-		});
-		return chain.then(function () {
-			var result = self.disklavPackage.buildPackage(headerSongs, { diskTitle: diskTitle });
-			var packageEntries = [{ name: 'PIANODIR.FIL', bytes: result.pianodir }];
-			result.songs.forEach(function (song, index) {
-				var source = entries[index].blob;
-				var patchedHeader = song.bytes.slice(0x27, 0x33);
-				packageEntries.push({
-					name: song.name,
-					blob: new Blob(
-						[source.slice(0, 0x27), patchedHeader, source.slice(0x33)],
-						{ type: source.type || 'application/octet-stream' }
-					)
+			if (format === 'zip') {
+				files.forEach(function (entry) {
+					if (disks.length > 1) {
+						entry.diskNumber = number;
+					}
+					entries.push(entry);
 				});
-			});
-			headerSongs.length = 0;
-			return self.buildZipEntries(packageEntries);
-		});
+				continue;
+			}
+			// Materialize a single floppy at a time, including for large HFE batches.
+			for (var file of files) {
+				if (file.blob) {
+					file.bytes = new Uint8Array(await file.blob.arrayBuffer());
+				}
+			}
+			var image = this.images.img(files);
+			var blob = new Blob([format === 'hfe' ? this.images.hfe(image) : image], { type: 'application/octet-stream' });
+			var name = 'Disk-' + number + '.' + format;
+			if (disks.length === 1) {
+				saveBlob(blob, name);
+				return;
+			}
+			entries.push({ name: name, blob: blob });
+		}
+		saveBlob(await this.buildZipEntries(entries), this.config.disklavArchiveName);
 	};
 
 	Converter.prototype.buildZipEntries = function (sourceEntries) {
 		var parts = [];
 		var centralEntries = [];
-		var usedNames = {};
+		var usedNames = Object.create(null);
 		var offset = 0;
 		var stamp = zipDateTime(new Date());
 		var chain = Promise.resolve();
@@ -1025,8 +1218,13 @@
 				});
 			}).then(function (data) {
 				var bytes = data.bytes;
-				var name = uniqueArchiveName(source.name, usedNames);
+				// Only the generated disk number may introduce a ZIP folder.
+				var name = source.diskNumber ? 'Disk-' + source.diskNumber + '/' + source.name
+					: uniqueArchiveName(source.name, usedNames);
 				var nameBytes = utf8Bytes(name);
+				if (nameBytes.length > 65535 || centralEntries.length >= 65535 || offset + bytes.length + nameBytes.length + 30 > 0xFFFFFFFF) {
+					throw new Error('ZIP32 limit exceeded.');
+				}
 				var entry = {
 					crc: crc32(bytes),
 					size: bytes.length,
@@ -1128,42 +1326,65 @@
 		var conversionLocked = active || hasConverted || this.packaging;
 		var packageSelected = this.isDisklavPackageSelected();
 
-		this.batch.hidden = total === 0;
-		this.batchStatus.textContent = replaceNumberedPlaceholders(this.strings.batchProgress, finished, total);
+		this.batch.hidden = total === 0 && !this.catalog;
+		this.batchStatus.textContent = replaceNumberedPlaceholders(this.strings.batchProgress, finished, total)
+			+ (this.catalogInfo ? ' · ' + this.catalogInfo : '');
 		this.overallProgress.value = total ? Math.round((finished / total) * 100) : 0;
 		this.convertButton.hidden = active || !hasQueued;
+		this.convertButton.disabled = Boolean(this.readingCatalog) || this.packaging;
 		this.cancelButton.hidden = !active;
-		this.downloadAllButton.hidden = ready === 0 || (packageSelected && (active || hasQueued));
-		this.downloadAllButton.disabled = this.packaging;
+		var invalid = this.items.some(function (item) { return item.titleInput && !item.titleInput.validity.valid; });
 		if (!this.packaging) {
-			this.downloadAllButton.textContent = packageSelected ? this.strings.downloadDisklavSet : this.strings.downloadAll;
+			if (invalid) {
+				this.diskPanel.hidden = this.exportFormat.hidden = true;
+				this.disks = [];
+			} else {
+				this.updateDisks();
+			}
+		}
+		this.downloadAllButton.hidden = ready === 0 || (packageSelected && (active || hasQueued || !this.disks.length));
+		this.downloadAllButton.disabled = this.packaging || invalid;
+		if (!this.packaging) {
+			var label = this.strings.downloadAll;
+			if (packageSelected) {
+				var format = this.exportFormat.value;
+				label = this.strings.downloadDisklavSet;
+				if (format === 'index') {
+					label = this.strings.downloadIndex;
+				} else if (format !== 'zip') {
+					label = this.disks.length > 1 ? this.strings.downloadImages
+						: (format === 'img' ? this.strings.downloadImg : this.strings.downloadHfe);
+				}
+			}
+			this.downloadAllButton.textContent = label;
 		}
 		this.clearButton.disabled = active || this.packaging;
-		this.fileInput.disabled = this.packaging;
-		this.chooseButton.disabled = this.packaging;
-		this.dropzone.classList.toggle('is-disabled', this.packaging);
+		this.fileInput.disabled = this.packaging || Boolean(this.readingCatalog) || (active && this.direction === 'rebuild');
+		this.chooseButton.disabled = this.fileInput.disabled;
+		this.dropzone.classList.toggle('is-disabled', this.fileInput.disabled);
 		this.directionButtons.forEach(function (button) {
 			button.disabled = active || this.packaging;
 		}, this);
-		this.syncMoveButtons(conversionLocked);
+		this.syncMoveButtons(active || this.packaging || this.readingCatalog);
 		Array.prototype.forEach.call(this.root.querySelectorAll('[data-item-action]'), function (button) {
 			var action = button.getAttribute('data-item-action');
 			if (action !== 'download' && action !== 'move-up' && action !== 'move-down') {
-				button.disabled = this.packaging;
+				button.disabled = this.packaging || Boolean(this.readingCatalog);
 			}
 		}, this);
 		Array.prototype.forEach.call(this.formatOptions.querySelectorAll('input'), function (input) {
 			input.disabled = conversionLocked;
 		});
-		if (this.playbackFix) {
-			this.playbackFix.disabled = active || this.packaging;
-		}
-		if (this.includePianodir) {
-			this.includePianodir.disabled = this.packaging;
-		}
-		if (this.diskTitle) {
-			this.diskTitle.disabled = this.packaging;
-		}
+		this.playbackFix.disabled = active || this.packaging;
+		[this.preserveHeader, this.preserveTiming, this.preservePedals].forEach(function (input) {
+			input.disabled = conversionLocked;
+		});
+		this.includePianodir.disabled = this.diskTitle.disabled = this.exportFormat.disabled = this.packaging;
+		this.items.forEach(function (item) {
+			if (item.titleInput) {
+				item.titleInput.disabled = this.packaging;
+			}
+		}, this);
 	};
 
 	Array.prototype.forEach.call(roots, function (root) {

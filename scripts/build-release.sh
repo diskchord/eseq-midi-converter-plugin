@@ -19,10 +19,9 @@ fi
 
 php tests/test-converter.php
 php tests/test-wordpress-integration.php
-node tests/test-disklav-package.js
+for test in tests/test-*.js; do node "$test"; done
 find . -name '*.php' -not -path './dist/*' -print0 | xargs -0 -n1 php -l
-node --check assets/js/converter.js
-node --check assets/js/disklav-package.js
+for script in assets/js/*.js; do node --check "$script"; done
 
 STAGE=$(mktemp -d "${TMPDIR:-/tmp}/eseq-midi-converter-release.XXXXXX")
 cleanup() {
@@ -45,11 +44,11 @@ else
 fi
 find "$PACKAGE_DIR" -exec touch -d "@${SOURCE_DATE_EPOCH}" {} +
 
-rm -f dist/eseq-midi-converter-*.zip dist/SHA256SUMS
 (
 	cd "$STAGE"
-	find eseq-midi-converter -type f -print | sort | zip -X -q "$ROOT/$ARCHIVE" -@
+	find eseq-midi-converter -type f -print | sort | zip -X -q package.zip -@
 )
+mv "$STAGE/package.zip" "$ARCHIVE"
 
 unzip -t "$ARCHIVE"
 ARCHIVE_LIST="$STAGE/archive-files.txt"
@@ -64,6 +63,9 @@ for required_file in \
 	assets/css/converter.css \
 	assets/js/converter.js \
 	assets/js/disklav-package.js \
+	assets/js/disk-images.js \
+	assets/js/performance.js \
+	assets/js/review.js \
 	eseq-midi-converter.php \
 	includes/class-aps-emc-conversion-exception.php \
 	includes/class-aps-emc-converter.php \

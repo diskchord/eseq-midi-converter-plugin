@@ -57,7 +57,7 @@ $simple_midi = test_midi( 0, 96, array( $simple_track ) );
 
 test_same( 'midi_to_eseq', APS_EMC_Converter::detect_direction( $simple_midi, 'test.mid' ), 'MIDI direction detection' );
 
-$fil = APS_EMC_Converter::midi_to_eseq( $simple_midi, 'TEST.FIL', 'fil', 'preserve' );
+$fil = APS_EMC_Converter::midi_to_eseq( $simple_midi, 'TEST.FIL', 'fil', 'preserve', 'preserve', 'preserve' );
 test_same( 2048, strlen( $fil ), 'FIL output is padded to a 2048-byte boundary' );
 test_same( 'COM-ESEQ', substr( $fil, 7, 8 ), 'FIL has the COM-ESEQ signature' );
 test_same( 'eseq_to_midi', APS_EMC_Converter::detect_direction( $fil, 'TEST.FIL' ), 'E-SEQ direction detection' );
@@ -131,7 +131,7 @@ $cc7_back_preserved = APS_EMC_Converter::eseq_to_midi( $cc7_preserved, 'CC7.FIL'
 $cc7_back_default   = APS_EMC_Converter::eseq_to_midi( $cc7_preserved, 'CC7.FIL' );
 $cc7_back_fixed     = APS_EMC_Converter::eseq_to_midi( $cc7_preserved, 'CC7.FIL', 'playback_fix_100' );
 test_assert( false !== strpos( $cc7_back_preserved, "\xB0\x07\x00" ), 'E-SEQ-to-MIDI preserves CC7 zero when archival preservation is selected' );
-test_assert( false !== strpos( $cc7_back_default, "\xB0\x07\x64" ), 'E-SEQ-to-MIDI repairs an unrestored CC7 zero automatically' );
+test_assert( false === strpos( $cc7_back_default, "\xB0\x07" ), 'E-SEQ-to-MIDI removes startup CC7 zeros without synthesizing a volume' );
 test_assert( false !== strpos( $cc7_back_fixed, "\xB0\x07\x64" ), 'E-SEQ-to-MIDI applies an explicitly requested CC7 repair' );
 
 /* A positive CC7 restoration before the note must prevent the optional fix. */
@@ -143,7 +143,7 @@ test_assert( false !== strpos( $cc7_restored_fil, "\xB0\x07\x00" ), 'CC7 zero is
 /* Long delays, later tempos, and channel prefixes survive both directions. */
 $feature_track = hex2bin( '00ff510307a12000ff20010300903c64' ) . "\x82\x80\x00" . hex2bin( 'ff5103061a80' ) . "\x81\xB8\x40" . hex2bin( '803c0000ff2f00' );
 $feature_midi  = test_midi( 0, 384, array( $feature_track ) );
-$feature_fil   = APS_EMC_Converter::midi_to_eseq( $feature_midi, 'FEATURE.FIL' );
+$feature_fil   = APS_EMC_Converter::midi_to_eseq( $feature_midi, 'FEATURE.FIL', 'fil', 'preserve', 'preserve' );
 test_assert( false !== strpos( $feature_fil, "\xFB" ), 'A later MIDI tempo becomes an E-SEQ tempo factor' );
 test_assert( false !== strpos( $feature_fil, "\xFF\x03" ), 'A MIDI channel prefix becomes an E-SEQ channel marker' );
 test_assert( substr_count( $feature_fil, "\xF4" ) >= 2, 'A delay beyond one E-SEQ long opcode is split safely' );
@@ -215,5 +215,7 @@ test_throws(
 	'disk index',
 	'PIANODIR is rejected as a song'
 );
+
+require __DIR__ . '/test-eseq-updates.php';
 
 echo 'Converter tests passed: ' . $tests_run . " assertions.\n";

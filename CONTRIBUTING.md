@@ -20,10 +20,9 @@ Clone the repository and run:
 ```bash
 php tests/test-converter.php
 php tests/test-wordpress-integration.php
-node tests/test-disklav-package.js
+for test in tests/test-*.js; do node "$test"; done
 find . -name '*.php' -not -path './dist/*' -print0 | xargs -0 -n1 php -l
-node --check assets/js/converter.js
-node --check assets/js/disklav-package.js
+for script in assets/js/*.js; do node --check "$script"; done
 ```
 
 For browser testing, install the repository as `wp-content/plugins/eseq-midi-converter`, activate it, and render `[eseq_midi_converter]` on a non-production WordPress site.

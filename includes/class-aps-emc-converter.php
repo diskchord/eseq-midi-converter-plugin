@@ -37,6 +37,7 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 		private const MDA_HEADER_SIZE           = 0x57;
 		private const ESEQ_DIVISION             = 384;
 		private const DEFAULT_MPQN              = 500000;
+		private const ESEQ_DEFAULT_BPM          = 117;
 		private const ESEQ_DELAY_MAX            = 0x3FFF;
 		private const ESEQ_PADDING_BYTE         = "\xF6";
 		private const CONVERSION_TEXT           = 'Converted from E-SEQ by APS MIDI Prep Tool';
@@ -98,15 +99,16 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 		/**
 		 * Convert a Disklavier FIL/ESQ, Q11, or Clavinova MDA song to SMF0.
 		 */
-		public static function eseq_to_midi( string $bytes, string $filename = '', string $cc7_policy = 'playback_fix_100' ): string {
+		public static function eseq_to_midi( string $bytes, string $filename = '', string $cc7_policy = 'remove_startup_mutes', string $metadata_policy = 'archival' ): string {
 			self::validate_input_size( $bytes );
 			self::validate_cc7_policy( $cc7_policy );
+			self::validate_policy( $metadata_policy, array( 'clean', 'archival' ), 'MIDI metadata' );
 
 			if ( 'eseq_to_midi' !== self::detect_direction( $bytes, $filename ) ) {
 				throw new APS_EMC_Conversion_Exception( 'Expected a Yamaha E-SEQ song file.' );
 			}
 
-			$parsed = self::parse_eseq( $bytes, $filename );
+			$parsed = self::parse_eseq( $bytes, $filename, true );
 			$events = self::apply_cc7_policy( $parsed['events'], $cc7_policy );
 			unset( $parsed['events'] );
 			$track  = array();
@@ -121,7 +123,7 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 
 			self::push_track_event( $track, 0, $seq, self::midi_tempo_event( $initial_mpqn ) );
 			if ( ! empty( $parsed['signatures'] ) ) {
-				$first_signature = $parsed['signatures'][0];
+				$first_signature = end( $parsed['signatures'] );
 				self::push_track_event(
 					$track,
 					0,
@@ -131,58 +133,44 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 			}
 			self::push_track_event( $track, 0, $seq, "\xFF\x59\x02\x00\x00" );
 
-			$title = trim( $parsed['title'] );
-			if ( '' === $title && 'mda' === $parsed['variant'] ) {
+			$title = $parsed['title'];
+			if ( '' === trim( $title ) && 'mda' === $parsed['variant'] ) {
 				$portable_name = str_replace( '\\', '/', $filename );
-				$title         = trim( pathinfo( basename( $portable_name ), PATHINFO_FILENAME ) );
+				$title         = self::utf8_to_latin1( trim( pathinfo( basename( $portable_name ), PATHINFO_FILENAME ) ) );
 			}
-			if ( '' === $title ) {
+			if ( '' === trim( $title ) ) {
 				$title = 'Yamaha File';
 			}
 			self::push_track_event( $track, 0, $seq, self::midi_text_event( 0x03, $title ) );
 			self::push_track_event( $track, 0, $seq, self::midi_text_event( 0x01, self::CONVERSION_TEXT ) );
-
-			$seen_tempos = array();
-			foreach ( $parsed['tempos'] as $tempo ) {
-				if ( 0 === $tempo['tick'] ) {
-					continue;
+			if ( 'archival' === $metadata_policy ) {
+				self::push_track_event( $track, 0, $seq, self::midi_text_event( 0x01,
+					'APS-ESEQ-TIMING before=' . $parsed['before_tick'] . ' after=' . $parsed['after_tick'] . ' duration=' . $parsed['end_tick']
+					. ' visible_before=' . $parsed['visible_before'] . ' visible_after=' . $parsed['visible_after']
+					. ' source_title_blank=' . ( '' === trim( $parsed['title'] ) ? '1' : '0' )
+				) );
+				$archive = 'APS-ESEQ-HEADER';
+				if ( 'mda' !== $parsed['variant'] ) {
+					$archive .= ' slice27_77=' . bin2hex( substr( $bytes, 0x27, 0x50 ) );
 				}
-				$key = $tempo['tick'] . ':' . $tempo['mpqn'];
-				if ( isset( $seen_tempos[ $key ] ) ) {
-					continue;
+				if ( 'fil' === $parsed['variant'] ) {
+					// The stored note mask can be opaque. Record measured routing separately.
+					$archive .= sprintf( ' source_note_mask=%04X', self::analyze_playback_flags( $events )['notes'] );
 				}
-				$seen_tempos[ $key ] = true;
-				self::push_track_event( $track, $tempo['tick'], $seq, self::midi_tempo_event( $tempo['mpqn'] ) );
+				$archive .= ' prefix00_stream=' . bin2hex( substr( $bytes, 0, $parsed['stream_start'] ) );
+				self::push_track_event( $track, 0, $seq, self::midi_text_event( 0x01, $archive ) );
 			}
 
-			$seen_signatures = array();
-			foreach ( $parsed['signatures'] as $signature ) {
-				if ( 0 === $signature['tick'] ) {
-					continue;
-				}
-				$key = $signature['tick'] . ':' . $signature['numerator'] . ':' . $signature['power'];
-				if ( isset( $seen_signatures[ $key ] ) ) {
-					continue;
-				}
-				$seen_signatures[ $key ] = true;
-				self::push_track_event(
-					$track,
-					$signature['tick'],
-					$seq,
-					self::midi_time_signature_event( $signature['numerator'], $signature['power'] )
-				);
-			}
-
+			self::check_event_count( count( $track ) + count( $events ) );
 			foreach ( $events as $event ) {
 				$raw = $event['raw'];
 				if ( "\xF0" === $raw[0] || "\xF7" === $raw[0] ) {
-					$raw = $raw[0] . self::encode_vlq( strlen( $raw ) - 1 ) . substr( $raw, 1 );
+					$event['raw'] = $raw[0] . self::encode_vlq( strlen( $raw ) - 1 ) . substr( $raw, 1 );
 				}
-				self::push_track_event( $track, $event['tick'], $seq, $raw );
+				$track[] = $event;
 			}
 			unset( $events );
 
-			usort( $track, array( __CLASS__, 'compare_tick_seq' ) );
 			$track_bytes = self::build_midi_track( $track, $parsed['end_tick'] );
 			$output      = 'MThd' . self::pack_u32_be( 6 ) . self::pack_u16_be( 0 ) . self::pack_u16_be( 1 ) . self::pack_u16_be( self::ESEQ_DIVISION );
 			$output     .= 'MTrk' . self::pack_u32_be( strlen( $track_bytes ) ) . $track_bytes;
@@ -193,7 +181,7 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 		/**
 		 * Convert SMF0/SMF1 MIDI to a normal Disklavier FIL or Clavinova MDA.
 		 */
-		public static function midi_to_eseq( string $bytes, string $filename_hint = '', string $container = 'fil', string $cc7_policy = 'preserve' ): string {
+		public static function midi_to_eseq( string $bytes, string $filename_hint = '', string $container = 'fil', string $cc7_policy = 'preserve', string $timing_policy = 'auto', string $pedal_policy = 'auto' ): string {
 			self::validate_input_size( $bytes );
 			self::validate_cc7_policy( $cc7_policy );
 			$container = strtolower( trim( $container ) );
@@ -205,9 +193,66 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 			if ( 'fil' !== $container && 'mda' !== $container ) {
 				throw new APS_EMC_Conversion_Exception( 'The E-SEQ container must be FIL or MDA.' );
 			}
+			self::validate_policy( $timing_policy, array( 'auto', 'preserve', 'mid2eseq' ), 'E-SEQ timing' );
+			self::validate_policy( $pedal_policy, array( 'auto', 'preserve', 'yamaha' ), 'E-SEQ pedal' );
+			if ( 'mda' === $container && ( 'mid2eseq' === $timing_policy || 'yamaha' === $pedal_policy ) ) {
+				throw new APS_EMC_Conversion_Exception( 'MID2ESEQ timing and Yamaha pedal routing require the FIL container.' );
+			}
 
 			$midi = self::parse_midi( $bytes );
-			return self::write_eseq_from_midi( $midi, $filename_hint, $container, $cc7_policy );
+			return self::write_eseq_from_midi( $midi, $filename_hint, $container, $cc7_policy, $timing_policy, $pedal_policy );
+		}
+
+		/** Inspect original header facts without treating unknown firmware bytes as flags. */
+		public static function inspect_eseq( string $bytes, string $filename = '' ): array {
+			self::validate_input_size( $bytes );
+			if ( 'eseq_to_midi' !== self::detect_direction( $bytes, $filename ) ) {
+				throw new APS_EMC_Conversion_Exception( 'Expected a Yamaha E-SEQ song file.' );
+			}
+			$parsed = self::parse_eseq( $bytes, $filename );
+			$tempo_offset = 'fil' === $parsed['variant'] ? 0x33 : 0x24;
+			$initial_mpqn = intdiv( 60000000, $parsed['base_bpm'] );
+			foreach ( $parsed['tempos'] as $tempo ) {
+				if ( 0 === $tempo['tick'] ) {
+					$initial_mpqn = $tempo['mpqn'];
+				}
+			}
+			$fields = array();
+			if ( 'fil' === $parsed['variant'] && 0x40 === ord( $bytes[0x19] ) && 0x50 === self::read_u32_le( $bytes, 0x1B ) ) {
+				$fields = array(
+					'write_protect' => (bool) ( ord( $bytes[0x4F] ) & 0x80 ),
+					'arrangement' => ord( $bytes[0x50] ) & 3,
+					'note_channel_mask' => ord( $bytes[0x54] ) | ( ord( $bytes[0x55] ) << 8 ),
+					'display_mode' => ord( $bytes[0x56] ) ? 'measure' : 'time',
+					'duration_ticks' => self::read_u32_le( $bytes, 0x37 ),
+					'timing_bookkeeping_hex' => bin2hex( substr( $bytes, 0x3B, 6 ) ),
+					'tail_position_hex' => bin2hex( substr( $bytes, 0x41, 2 ) ),
+					'raw_53_hex' => bin2hex( $bytes[0x53] ),
+					'meter' => array( ord( $bytes[0x34] ), ord( $bytes[0x35] ) ),
+				);
+				foreach ( array( 'xg' => 0x45, 'ensemble_parts' => 0x4D, 'piano_parts' => 0x50, 'detailed_pedal' => 0x51 ) as $key => $offset ) {
+					$value = ord( $bytes[ $offset ] );
+					$fields[ $key ] = $value <= 1 ? (bool) $value : null;
+					$fields[ $key . '_raw' ] = $value;
+				}
+			}
+			return array(
+				'variant' => $parsed['variant'], 'title' => $parsed['title'],
+				'stream_offset' => $parsed['stream_start'], 'resolution' => self::ESEQ_DIVISION,
+				'tempo_offset' => $tempo_offset, 'tempo_raw' => ord( $bytes[ $tempo_offset ] ),
+				'tempo_mirror_raw' => empty( $fields ) ? null : ord( $bytes[0x24] ),
+				'base_bpm' => $parsed['base_bpm'], 'base_mpqn' => intdiv( 60000000, $parsed['base_bpm'] ),
+				'effective_initial_mpqn' => $initial_mpqn, 'tempos' => $parsed['tempos'],
+				'tempo_factors' => $parsed['factors'], 'end_tick' => $parsed['end_tick'],
+				'fields' => $fields, 'actual_flags' => self::analyze_playback_flags( $parsed['events'] ),
+				'header_hex' => bin2hex( substr( $bytes, 0, $parsed['stream_start'] ) ),
+			);
+		}
+
+		private static function validate_policy( string $policy, array $allowed, string $name ): void {
+			if ( ! in_array( $policy, $allowed, true ) ) {
+				throw new APS_EMC_Conversion_Exception( 'Invalid ' . $name . ' policy.' );
+			}
 		}
 
 		private static function validate_input_size( string $bytes ): void {
@@ -237,7 +282,7 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 		}
 
 		private static function validate_cc7_policy( string $policy ): void {
-			if ( ! in_array( $policy, array( 'preserve', 'warn_only', 'playback_fix_100', 'playback_fix_127', 'drop_early_cc7_zero' ), true ) ) {
+			if ( ! in_array( $policy, array( 'preserve', 'warn_only', 'playback_fix_100', 'playback_fix_127', 'drop_early_cc7_zero', 'remove_startup_mutes' ), true ) ) {
 				throw new APS_EMC_Conversion_Exception( 'Unsupported CC7 conversion policy.' );
 			}
 		}
@@ -346,7 +391,7 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 
 			$strong_header = self::MDA_PREFIX === substr( $data, 0, 7 )
 				&& self::MDA_CONSTANTS === substr( $data, 0x17, 8 );
-			if ( $strong_header ) {
+			if ( $strong_header && "\xF1\x00" === substr( $data, self::MDA_HEADER_SIZE, 2 ) ) {
 				return true;
 			}
 
@@ -355,7 +400,50 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 				&& "\xF1\x00\xF9" === substr( $data, self::MDA_HEADER_SIZE, 3 );
 		}
 
-		private static function parse_eseq( string $data, string $filename ): array {
+		/** Return a command boundary and the padding rules for known factory layouts. */
+		private static function eseq_stream_bounds( string $data, string $variant, int $start ): array {
+			$length = strlen( $data );
+			$declared = self::read_u32_le( $data, 0x1F );
+			$used = self::read_u32_le( $data, 3 );
+			if ( 'mda' === $variant ) {
+				if ( $declared && ( $declared <= $start || $declared > $length ) ) {
+					throw new APS_EMC_Conversion_Exception( 'The MDA used-length field is outside the uploaded file.' );
+				}
+				return array( $declared ?: $length, false, false );
+			}
+
+			if ( 'q11' === $variant && "\x80\x00\x00\x00\xD9\x01\x00\x00" === substr( $data, 0x17, 8 )
+				&& $declared > $start && 0 === $declared % 2048 && $used === min( $declared, 0xFFFF ) ) {
+				if ( $declared > $length ) {
+					throw new APS_EMC_Conversion_Exception( 'The Q11 E-SEQ container is incomplete.' );
+				}
+				return array( $declared, true, false );
+			}
+			if ( 'fil' === $variant && 0x40 === ord( $data[0x19] ) && 0x50 === self::read_u32_le( $data, 0x1B ) ) {
+				// Certain factory writers store two estimates, either of which can cut through a note.
+				$blocks = $declared && 0 === $declared % 2048 && (
+					$used === $start + $declared - 0x100 || $used === $start + $declared - 0x200
+					|| ( $declared >= 0x10000 && 0xFFFF === $used )
+				);
+				$placeholder = 0xFFFF === $used && 0x50 === $declared
+					&& "\x80\x00\x40\x00\x50\x00\x00\x00" === substr( $data, 0x17, 8 )
+					&& "\x00\x77\x01\x00" === substr( $data, 0x43, 4 );
+				if ( $blocks || $placeholder ) {
+					return array( $length, true, $blocks );
+				}
+			}
+			if ( 'q11' === $variant && $declared === $used && $used > $start && $used <= $length ) {
+				return array( $used, false, false );
+			}
+			if ( $declared > $length - $start ) {
+				throw new APS_EMC_Conversion_Exception( 'The E-SEQ event-stream length exceeds the uploaded file.' );
+			}
+			$end = $declared ? $start + $declared : ( $used > $start && $used <= $length ? $used : $length );
+			return array( $end, false, false );
+		}
+
+		/** MIDI export retains nonzero timing changes in stream order, including after a SysEx continuation. */
+		private static function parse_eseq( string $data, string $filename, bool $for_midi = false ): array {
 			$length = strlen( $data );
 			if ( $length < self::MDA_HEADER_SIZE + 1 ) {
 				throw new APS_EMC_Conversion_Exception( 'The file is too small to be a valid Yamaha E-SEQ song.' );
@@ -364,8 +452,8 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 				throw new APS_EMC_Conversion_Exception( 'The Yamaha COM-ESEQ header is missing or invalid.' );
 			}
 
-			$is_mda = self::is_mda( $data, $filename );
-			$is_q11 = ! $is_mda && self::is_q11( $data );
+			$is_q11 = self::is_q11( $data );
+			$is_mda = ! $is_q11 && self::is_mda( $data, $filename );
 			if ( ! $is_mda && $length < self::ESEQ_HEADER_SIZE ) {
 				throw new APS_EMC_Conversion_Exception( 'The E-SEQ FIL header is truncated.' );
 			}
@@ -390,37 +478,35 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 			if ( $stream_start >= $length ) {
 				throw new APS_EMC_Conversion_Exception( 'The E-SEQ event stream is missing.' );
 			}
-			$stream_end = $length;
-			if ( $is_mda ) {
-				$declared_used = self::read_u32_le( $data, 0x1F );
-				if ( 0 !== $declared_used ) {
-					if ( $declared_used <= $stream_start || $declared_used > $length ) {
-						throw new APS_EMC_Conversion_Exception( 'The MDA used-length field is outside the uploaded file.' );
-					}
-					$stream_end = $declared_used;
-				}
-			} elseif ( ! $is_q11 ) {
-				$declared_stream = self::read_u32_le( $data, 0x1F );
-				if ( 0 !== $declared_stream ) {
-					if ( $declared_stream > $length - $stream_start ) {
-						throw new APS_EMC_Conversion_Exception( 'The FIL event-stream length exceeds the uploaded file.' );
-					}
-					$stream_end = $stream_start + $declared_stream;
-				}
-			}
+			list( $stream_end, $check_padding, $allow_slack ) = self::eseq_stream_bounds( $data, $variant, $stream_start );
 
-			$base_bpm  = max( 29, min( 284, self::byte_at( $data, $tempo_offset ) + 29 ) );
+			$tempo_byte = self::byte_at( $data, $tempo_offset );
+			$base_bpm  = $tempo_byte ? $tempo_byte + 29 : self::ESEQ_DEFAULT_BPM;
+			$base_mpqn = intdiv( 60000000, $base_bpm );
 			$tick      = 0;
 			$pos       = $stream_start;
 			$events    = array();
 			$tempos    = array(
 				array(
 					'tick' => 0,
-					'mpqn' => intdiv( 60000000, $base_bpm ),
+					'mpqn' => $base_mpqn,
 				),
 			);
 			$signatures    = array();
+			$factors = array();
 			$last_signature = null;
+			if ( 'fil' === $variant && 0x40 === ord( $data[0x19] ) && 0x50 === self::read_u32_le( $data, 0x1B ) ) {
+				$numerator = ord( $data[0x34] );
+				$denominator = ord( $data[0x35] );
+				if ( $numerator && $denominator && 0 === ( $denominator & ( $denominator - 1 ) ) ) {
+					$power = 0;
+					while ( ( 1 << $power ) < $denominator ) {
+						++$power;
+					}
+					$signatures[] = array( 'tick' => 0, 'numerator' => $numerator, 'power' => $power );
+					$last_signature = $numerator . ':' . $power;
+				}
+			}
 			$event_seq      = 0;
 			$operations     = 0;
 			$found_end      = false;
@@ -437,10 +523,7 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 
 				if ( 0xF1 === $status ) {
 					self::require_bytes( $pos, 1, $stream_end, 'The E-SEQ start marker is truncated.' );
-					if ( self::byte_at( $data, $pos ) >= 0x80 ) {
-						throw new APS_EMC_Conversion_Exception( 'The E-SEQ start marker has an invalid payload byte.' );
-					}
-					++$pos;
+					++$pos; // Opaque command operand, even when it has the value F2.
 					continue;
 				}
 
@@ -466,13 +549,16 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 
 				if ( 0xFB === $status ) {
 					self::require_bytes( $pos, 2, $stream_end, 'An E-SEQ tempo factor is truncated.' );
-					$factor = max( 1, self::decode_eseq_14( self::byte_at( $data, $pos ), self::byte_at( $data, $pos + 1 ) ) );
+					$raw_factor = self::decode_eseq_14( self::byte_at( $data, $pos ), self::byte_at( $data, $pos + 1 ) );
+					$factors[] = array( 'tick' => $tick, 'factor' => $raw_factor );
+					$factor = max( 1, $raw_factor );
 					$pos   += 2;
-					$mpqn   = intdiv( 60000000000, $base_bpm * $factor );
-					$tempos[] = array(
-						'tick' => $tick,
-						'mpqn' => max( 1, min( 0xFFFFFF, $mpqn ) ),
-					);
+					$mpqn   = intdiv( $base_mpqn * 1000, $factor );
+					if ( $for_midi && $tick ) {
+						self::push_track_event( $events, $tick, $event_seq, self::midi_tempo_event( $mpqn ) );
+					} else {
+						$tempos[] = array( 'tick' => $tick, 'mpqn' => $mpqn );
+					}
 					self::check_event_count( count( $events ) + count( $tempos ) + count( $signatures ) );
 					continue;
 				}
@@ -485,11 +571,11 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 					if ( 0 !== $numerator || 0 !== $power ) {
 						$key = $numerator . ':' . $power;
 						if ( $key !== $last_signature ) {
-							$signatures[] = array(
-								'tick'      => $tick,
-								'numerator' => $numerator,
-								'power'     => $power,
-							);
+							if ( $for_midi && $tick ) {
+								self::push_track_event( $events, $tick, $event_seq, self::midi_time_signature_event( $numerator, $power ) );
+							} else {
+								$signatures[] = array( 'tick' => $tick, 'numerator' => $numerator, 'power' => $power );
+							}
 							$last_signature = $key;
 							self::check_event_count( count( $events ) + count( $tempos ) + count( $signatures ) );
 						}
@@ -509,22 +595,39 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 					continue;
 				}
 
-				if ( 0xF0 === $status || 0xF7 === $status ) {
+				if ( 0xF7 === $status ) {
+					throw new APS_EMC_Conversion_Exception( 'Unexpected standalone F7 in E-SEQ.' );
+				}
+				if ( 0xF0 === $status ) {
+					$packet = "\xF0";
 					$sysex_start = $pos - 1;
-					$terminator  = strpos( $data, "\xF7", $pos );
-					if ( false === $terminator || $terminator >= $stream_end ) {
+					$complete = false;
+					while ( $pos < $stream_end ) {
+						if ( $pos - $sysex_start >= self::MAX_SYSEX_BYTES ) {
+							throw new APS_EMC_Conversion_Exception( 'An E-SEQ SysEx event exceeds the 2 MiB limit.' );
+						}
+						$byte = ord( $data[ $pos++ ] );
+						if ( 0xF3 === $byte || 0xF4 === $byte ) {
+							self::require_bytes( $pos, 0xF3 === $byte ? 1 : 2, $stream_end, 'An E-SEQ SysEx delay is truncated.' );
+							self::push_track_event( $events, $tick, $event_seq, $packet );
+							$tick += 0xF3 === $byte ? ord( $data[ $pos ] ) : self::decode_eseq_14( ord( $data[ $pos ] ), ord( $data[ $pos + 1 ] ) );
+							$pos += 0xF3 === $byte ? 1 : 2;
+							self::validate_tick( $tick );
+							$packet = "\xF7";
+						} elseif ( 0xF7 === $byte ) {
+							self::push_track_event( $events, $tick, $event_seq, $packet . "\xF7" );
+							$complete = true;
+							break;
+						} elseif ( $byte < 0x80 ) {
+							$packet .= chr( $byte );
+						} else {
+							throw new APS_EMC_Conversion_Exception( 'An E-SEQ SysEx event contains an unsupported embedded status.' );
+						}
+						self::check_event_count( count( $events ) + count( $tempos ) + count( $signatures ) );
+					}
+					if ( ! $complete ) {
 						throw new APS_EMC_Conversion_Exception( 'An E-SEQ SysEx event is unterminated.' );
 					}
-					$sysex_length = $terminator + 1 - $sysex_start;
-					if ( $sysex_length > self::MAX_SYSEX_BYTES ) {
-						throw new APS_EMC_Conversion_Exception( 'An E-SEQ SysEx event exceeds the 2 MiB limit.' );
-					}
-					$events[] = array(
-						'tick' => $tick,
-						'seq'  => $event_seq++,
-						'raw'  => substr( $data, $sysex_start, $sysex_length ),
-					);
-					$pos = $terminator + 1;
 					self::check_event_count( count( $events ) + count( $tempos ) + count( $signatures ) );
 					continue;
 				}
@@ -561,13 +664,46 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 			if ( ! $found_end ) {
 				throw new APS_EMC_Conversion_Exception( 'The E-SEQ stream is incomplete because its F2 end marker is missing.' );
 			}
+			$allocation_slack = $allow_slack && 0 === $length % 1024 && $length - $pos < 1024;
+			if ( $check_padding && ! $allocation_slack && strspn( $data, "\x00\xF6", $pos, $stream_end - $pos ) !== $stream_end - $pos ) {
+				throw new APS_EMC_Conversion_Exception( 'Unexpected trailing data after the legacy E-SEQ end marker.' );
+			}
+			$first_event = null;
+			$first_note = null;
+			$after_tick = 0;
+			foreach ( $events as $event ) {
+				$raw = $event['raw'];
+				if ( "\xFF" === $raw[0] && "\x20" !== $raw[1] ) {
+					continue;
+				}
+				$first_event = $first_event ?? $event['tick'];
+				$after_tick = $tick - $event['tick'];
+				if ( null === $first_note && 0x90 === ( ord( $raw[0] ) & 0xF0 ) && ord( $raw[2] ) > 0 ) {
+					$first_note = $event['tick'];
+				}
+			}
+			$before_tick = $first_note ?? $first_event ?? 0;
+			$visible_before = 0;
+			$visible_after = 0;
+			if ( $stream_start + 4 < $pos && "\xF4" === $data[ $stream_start + 2 ] ) {
+				$visible_before = self::decode_eseq_14( ord( $data[ $stream_start + 3 ] ), ord( $data[ $stream_start + 4 ] ) );
+			}
+			if ( $pos - 4 >= $stream_start && "\xF4" === $data[ $pos - 4 ] ) {
+				$visible_after = self::decode_eseq_14( ord( $data[ $pos - 3 ] ), ord( $data[ $pos - 2 ] ) );
+			}
 
 			return array(
 				'variant'   => $variant,
+				'stream_start' => $stream_start,
 				'base_bpm'  => $base_bpm,
 				'title'     => $title,
 				'events'    => $events,
 				'tempos'    => $tempos,
+				'factors'   => $factors,
+				'before_tick' => $before_tick,
+				'after_tick' => $after_tick,
+				'visible_before' => $visible_before,
+				'visible_after' => $visible_after,
 				'signatures' => $signatures,
 				'end_tick'  => $tick,
 			);
@@ -639,7 +775,9 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 		}
 
 		private static function midi_tempo_event( int $mpqn ): string {
-			$mpqn = max( 1, min( 0xFFFFFF, $mpqn ) );
+			if ( $mpqn < 1 || $mpqn > 0xFFFFFF ) {
+				throw new APS_EMC_Conversion_Exception( 'The E-SEQ tempo is outside the Standard MIDI tempo range.' );
+			}
 			return "\xFF\x51\x03" . chr( ( $mpqn >> 16 ) & 0xFF ) . chr( ( $mpqn >> 8 ) & 0xFF ) . chr( $mpqn & 0xFF );
 		}
 
@@ -670,16 +808,6 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 			return $a['seq'] <=> $b['seq'];
 		}
 
-		private static function compare_tick_order_seq( array $a, array $b ): int {
-			if ( $a['tick'] !== $b['tick'] ) {
-				return $a['tick'] <=> $b['tick'];
-			}
-			if ( $a['order'] !== $b['order'] ) {
-				return $a['order'] <=> $b['order'];
-			}
-			return $a['seq'] <=> $b['seq'];
-		}
-
 		private static function build_midi_track( array $events, int $end_tick ): string {
 			$out           = '';
 			$previous_tick = 0;
@@ -701,6 +829,23 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 		private static function apply_cc7_policy( array $events, string $policy ): array {
 			if ( 'preserve' === $policy || 'warn_only' === $policy || empty( $events ) ) {
 				return $events;
+			}
+			if ( 'remove_startup_mutes' === $policy ) {
+				// A zero at the first sounding tick is initialization even if it follows the note.
+				$first_notes = array();
+				foreach ( $events as $event ) {
+					$raw = $event['raw'];
+					if ( 0x90 === ( ord( $raw[0] ) & 0xF0 ) && ord( $raw[2] ) > 0 ) {
+						$channel = ord( $raw[0] ) & 0x0F;
+						$first_notes[ $channel ] = $first_notes[ $channel ] ?? $event['tick'];
+					}
+				}
+				return array_values( array_filter( $events, static function ( $event ) use ( $first_notes ) {
+					$raw = $event['raw'];
+					$status = ord( $raw[0] );
+					return 0xB0 !== ( $status & 0xF0 ) || "\x07\x00" !== substr( $raw, 1 )
+						|| $event['tick'] > ( $first_notes[ $status & 0x0F ] ?? -1 );
+				} ) );
 			}
 
 			/*
@@ -793,16 +938,29 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 			$track_index = 0;
 			$merged      = array();
 			$max_end     = 0;
+			$destination = null;
 
 			while ( $position < $length ) {
 				if ( ++$chunks > self::MAX_CHUNKS ) {
 					throw new APS_EMC_Conversion_Exception( 'The MIDI file contains too many chunks.' );
 				}
+				// Only after all declared tracks may an application append an opaque trailer.
+				// Walk complete ancillary chunks, never search their payloads for music.
+				$trailing = $track_index === $declared_tracks;
+				$chunk_id = substr( $data, $position, 4 );
+				if ( $trailing && 'MTrk' === $chunk_id ) {
+					throw new APS_EMC_Conversion_Exception( 'The MIDI file contains an undeclared trailing MTrk chunk.' );
+				}
+				if ( $trailing && $position + 8 > $length ) {
+					break;
+				}
 				self::require_bytes( $position, 8, $length, 'The MIDI file has a truncated chunk header.' );
-				$chunk_id     = substr( $data, $position, 4 );
 				$chunk_length = self::read_u32_be( $data, $position + 4 );
 				$data_start   = $position + 8;
 				if ( $chunk_length > $length - $data_start ) {
+					if ( $trailing ) {
+						break;
+					}
 					throw new APS_EMC_Conversion_Exception( 'A MIDI chunk length exceeds the uploaded file.' );
 				}
 				$data_end = $data_start + $chunk_length;
@@ -810,17 +968,26 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 					if ( $track_index >= self::MAX_TRACKS ) {
 						throw new APS_EMC_Conversion_Exception( 'The MIDI file exceeds the 256-track limit.' );
 					}
-					$track = self::parse_midi_track( substr( $data, $data_start, $chunk_length ) );
+					$track = self::parse_midi_track( substr( $data, $data_start, $chunk_length ), $track_index, count( $merged ) );
 					$max_end = max( $max_end, $track['end_tick'] );
+					// Each track starts at port zero. Only transmitted messages use a port.
+					$port = 0;
 					foreach ( $track['events'] as $event ) {
-						$merged[] = array(
-							'tick'  => $event['tick'],
-							'track' => $track_index,
-							'order' => $event['order'],
-							'raw'   => $event['raw'],
-						);
+						$raw = $event['raw'];
+						if ( "\xFF" !== $raw[0] ) {
+							$destination = $destination ?? $port;
+							if ( $port !== $destination ) {
+								throw new APS_EMC_Conversion_Exception( sprintf(
+									'The song uses multiple MIDI ports (%d, %d). E-SEQ supports one MIDI destination. Export each port separately to keep independent notes and controllers apart.',
+									min( $port, $destination ), max( $port, $destination )
+								) );
+							}
+						} elseif ( "\x21" === $raw[1] ) {
+							$port = ord( $raw[3] ); // Validated and length-normalized by parse_midi_track().
+						}
+						$merged[] = $event;
 					}
-					self::check_event_count( count( $merged ) );
+					unset( $track );
 					++$track_index;
 				}
 				$position = $data_end;
@@ -836,7 +1003,10 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 				throw new APS_EMC_Conversion_Exception( 'A MIDI format 0 file must contain exactly one MTrk chunk.' );
 			}
 
-			usort( $merged, array( __CLASS__, 'compare_midi_merge' ) );
+			if ( $track_index > 1 ) {
+				usort( $merged, array( __CLASS__, 'compare_midi_merge' ) );
+				self::validate_sysex_packets( $merged );
+			}
 			return array(
 				'format'   => $format,
 				'division' => $division,
@@ -845,7 +1015,7 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 			);
 		}
 
-		private static function parse_midi_track( string $track ): array {
+		private static function parse_midi_track( string $track, int $track_index, int $previous_events ): array {
 			$length         = strlen( $track );
 			$position       = 0;
 			$tick           = 0;
@@ -873,18 +1043,18 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 					++$position;
 				} else {
 					if ( null === $running_status ) {
-						throw new APS_EMC_Conversion_Exception( 'A MIDI track uses running status before any channel status byte.' );
+						throw new APS_EMC_Conversion_Exception( 'A MIDI track uses running status without an active channel status byte.' );
 					}
 					$status = $running_status;
 				}
 
 				if ( 0xFF === $status ) {
+					$running_status = null;
 					if ( ! $status_from_stream ) {
 						throw new APS_EMC_Conversion_Exception( 'MIDI meta events cannot use running status.' );
 					}
 					self::require_bytes( $position, 1, $length, 'A MIDI meta event is truncated.' );
 					$type = self::byte_at( $track, $position++ );
-					$length_start  = $position;
 					$payload_length = self::read_vlq( $track, $position, $length );
 					if ( $payload_length > $length - $position ) {
 						throw new APS_EMC_Conversion_Exception( 'A MIDI meta event exceeds its track bounds.' );
@@ -894,21 +1064,33 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 						if ( 0 !== $payload_length ) {
 							throw new APS_EMC_Conversion_Exception( 'The MIDI end-of-track event must have an empty payload.' );
 						}
-						if ( $payload_end !== $length ) {
-							throw new APS_EMC_Conversion_Exception( 'A MIDI track contains data after its end-of-track event.' );
-						}
 						$position  = $payload_end;
 						$found_eot = true;
 						break;
 					}
 
+					// Validate shared metadata before selecting either timing writer.
+					$payload = substr( $track, $position, $payload_length );
+					if ( 0x51 === $type && ( 3 !== $payload_length || "\x00\x00\x00" === $payload ) ) {
+						throw new APS_EMC_Conversion_Exception( 'Invalid MIDI tempo. Supply a three-byte, nonzero value.' );
+					}
+					if ( 0x58 === $type && ( 4 !== $payload_length || 0 === ord( $payload[0] ) ) ) {
+						throw new APS_EMC_Conversion_Exception( 'Invalid MIDI time signature. Supply four bytes with a positive numerator.' );
+					}
+					if ( 0x20 === $type && ( 1 !== $payload_length || ord( $payload[0] ) > 15 ) ) {
+						throw new APS_EMC_Conversion_Exception( 'Invalid MIDI channel prefix. Supply a single byte from 0 to 15.' );
+					}
+					if ( 0x21 === $type && 1 !== $payload_length ) {
+						throw new APS_EMC_Conversion_Exception( 'Invalid MIDI port. Supply a single port byte.' );
+					}
 					$events[] = array(
 						'tick'  => $tick,
+						'track' => $track_index,
 						'order' => $order++,
-						'raw'   => "\xFF" . chr( $type ) . substr( $track, $length_start, $payload_end - $length_start ),
+						'raw'   => "\xFF" . chr( $type ) . self::encode_vlq( $payload_length ) . $payload,
 					);
 					$position = $payload_end;
-					self::check_event_count( count( $events ) );
+					self::check_event_count( $previous_events + count( $events ) );
 					continue;
 				}
 
@@ -927,12 +1109,13 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 					$payload_end = $position + $payload_length;
 					$events[] = array(
 						'tick'  => $tick,
+						'track' => $track_index,
 						'order' => $order++,
 						'raw'   => chr( $status ) . substr( $track, $length_start, $payload_end - $length_start ),
 					);
 					$position       = $payload_end;
 					$running_status = null;
-					self::check_event_count( count( $events ) );
+					self::check_event_count( $previous_events + count( $events ) );
 					continue;
 				}
 
@@ -948,11 +1131,12 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 					}
 					$events[] = array(
 						'tick'  => $tick,
+						'track' => $track_index,
 						'order' => $order++,
 						'raw'   => $raw,
 					);
 					$running_status = $status;
-					self::check_event_count( count( $events ) );
+					self::check_event_count( $previous_events + count( $events ) );
 					continue;
 				}
 
@@ -962,6 +1146,7 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 			if ( ! $found_eot ) {
 				throw new APS_EMC_Conversion_Exception( 'A MIDI track is missing its end-of-track event.' );
 			}
+			self::validate_sysex_packets( $events );
 
 			return array(
 				'events'   => $events,
@@ -979,13 +1164,58 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 			return $a['order'] <=> $b['order'];
 		}
 
-		private static function write_eseq_from_midi( array $midi, string $filename_hint, string $container, string $cc7_policy ): string {
+		private static function validate_sysex_packets( array $events ): void {
+			$pending = false;
+			$total = 0;
+			foreach ( $events as $event ) {
+				$raw = $event['raw'];
+				$status = ord( $raw[0] );
+				if ( 0xF0 !== $status && 0xF7 !== $status ) {
+					if ( $pending && ( 0xFF !== $status || in_array( ord( $raw[1] ), array( 0x20, 0x51, 0x58 ), true ) ) ) {
+						throw new APS_EMC_Conversion_Exception( 'Cannot preserve intervening MIDI events during SysEx continuation packets.' );
+					}
+					continue;
+				}
+				if ( 0xF7 === $status && ! $pending ) {
+					throw new APS_EMC_Conversion_Exception( 'Cannot preserve a standalone MIDI F7 escape in E-SEQ.' );
+				}
+				if ( 0xF0 === $status && $pending ) {
+					throw new APS_EMC_Conversion_Exception( 'A MIDI SysEx message starts before the preceding message ends.' );
+				}
+				$payload = self::midi_event_payload( $raw, 1 );
+				$complete = '' !== $payload && "\xF7" === substr( $payload, -1 );
+				$body = $complete ? substr( $payload, 0, -1 ) : $payload;
+				if ( preg_match( '/[\x80-\xFF]/', $body ) ) {
+					throw new APS_EMC_Conversion_Exception( 'A MIDI SysEx event contains an embedded status or premature F7.' );
+				}
+				$total = ( $pending ? $total : 1 ) + strlen( $payload );
+				if ( $total > self::MAX_SYSEX_BYTES ) {
+					throw new APS_EMC_Conversion_Exception( 'A MIDI SysEx message exceeds the 2 MiB limit.' );
+				}
+				$pending = ! $complete;
+			}
+			if ( $pending ) {
+				throw new APS_EMC_Conversion_Exception( 'A MIDI SysEx message is missing its terminating F7.' );
+			}
+		}
+
+		private static function write_eseq_from_midi( array $midi, string $filename_hint, string $container, string $cc7_policy, string $timing_policy, string $pedal_policy ): string {
+			$hints = self::eseq_midi_hints( $midi['events'], $container );
+			$yamaha_pedals = 'fil' === $container && ( 'yamaha' === $pedal_policy || ( 'auto' === $pedal_policy && ! $hints['origin'] ) );
+			$controllers = $yamaha_pedals ? self::yamaha_pedal_controllers( $midi['events'] ) : array();
+			if ( 'fil' === $container && ( 'mid2eseq' === $timing_policy || ( 'auto' === $timing_policy && ! $hints['origin'] ) ) ) {
+				return self::write_legacy_eseq( $midi, $filename_hint, $cc7_policy, $controllers, $yamaha_pedals );
+			}
+			if ( ! empty( $controllers ) ) {
+				$midi['events'] = self::route_yamaha_pedals( $midi['events'], $controllers );
+			}
 			$division   = $midi['division'];
 			$normalized = array();
 			$tempos     = array();
 			$signatures = array();
 			$titles     = array();
-			$sequence   = 0;
+			// Reserve 0 for F1 and 1 for generated markers. Keep explicit changes in source order.
+			$sequence   = 2;
 
 			foreach ( $midi['events'] as $event ) {
 				$scaled_tick = self::rescale_tick( $event['tick'], $division );
@@ -1001,36 +1231,28 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 					$type    = ord( $raw[1] );
 					$payload = self::midi_event_payload( $raw, 2 );
 					if ( 0x51 === $type ) {
-						if ( 3 !== strlen( $payload ) ) {
-							throw new APS_EMC_Conversion_Exception( 'A MIDI tempo event must contain exactly three payload bytes.' );
-						}
 						$mpqn = ord( $payload[0] ) * 65536 + ord( $payload[1] ) * 256 + ord( $payload[2] );
-						if ( $mpqn <= 0 ) {
-							throw new APS_EMC_Conversion_Exception( 'A MIDI tempo event cannot specify zero microseconds per quarter note.' );
-						}
-						$tempos[] = array(
+						// Distinct source ticks can round to the same Yamaha tick. The final setting wins.
+						$tempos[ $scaled_tick ] = array(
 							'tick' => $scaled_tick,
 							'seq'  => $sequence++,
 							'mpqn' => $mpqn,
 						);
 					} elseif ( 0x58 === $type ) {
-						if ( 4 !== strlen( $payload ) ) {
-							throw new APS_EMC_Conversion_Exception( 'A MIDI time-signature event must contain exactly four payload bytes.' );
+						if ( ord( $payload[1] ) > 7 ) {
+							throw new APS_EMC_Conversion_Exception( 'E-SEQ timing preservation requires a MIDI time signature denominator exponent from 0 to 7.' );
 						}
-						$signatures[] = array(
+						$signatures[ $scaled_tick ] = array(
 							'tick'      => $scaled_tick,
 							'seq'       => $sequence++,
-							'numerator' => max( 1, ord( $payload[0] ) ),
-							'power'     => max( 0, min( 7, ord( $payload[1] ) ) ),
+							'numerator' => ord( $payload[0] ),
+							'power'     => ord( $payload[1] ),
 						);
 					} elseif ( 0x20 === $type ) {
-						if ( 1 !== strlen( $payload ) ) {
-							throw new APS_EMC_Conversion_Exception( 'A MIDI channel-prefix event must contain exactly one payload byte.' );
-						}
 						$normalized[] = array(
 							'tick' => $scaled_tick,
 							'seq'  => $sequence++,
-							'raw'  => "\xFF" . chr( ord( $payload[0] ) & 0x0F ),
+							'raw'  => "\xFF" . $payload,
 						);
 					} elseif ( 0x03 === $type && '' !== trim( $payload ) ) {
 						/* The E-SEQ title field cannot retain more than 32 bytes. */
@@ -1041,9 +1263,6 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 
 				if ( "\xF0" === $raw[0] || "\xF7" === $raw[0] ) {
 					$payload = self::midi_event_payload( $raw, 1 );
-					if ( '' === $payload || "\xF7" !== substr( $payload, -1 ) ) {
-						throw new APS_EMC_Conversion_Exception( 'MIDI SysEx events must include a terminating F7 byte for E-SEQ conversion.' );
-					}
 					$eseq_raw = $raw[0] . $payload;
 					if ( strlen( $eseq_raw ) > self::MAX_SYSEX_BYTES ) {
 						throw new APS_EMC_Conversion_Exception( 'A MIDI SysEx event exceeds the 2 MiB limit.' );
@@ -1069,9 +1288,8 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 			}
 			unset( $midi['events'] );
 
-			usort( $normalized, array( __CLASS__, 'compare_tick_seq' ) );
-			usort( $tempos, array( __CLASS__, 'compare_tick_seq' ) );
-			usort( $signatures, array( __CLASS__, 'compare_tick_seq' ) );
+			$tempos = array_values( $tempos );
+			$signatures = array_values( $signatures );
 			$normalized = self::apply_cc7_policy( $normalized, $cc7_policy );
 
 			$initial_mpqn = self::DEFAULT_MPQN;
@@ -1080,7 +1298,16 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 					$initial_mpqn = $tempo['mpqn'];
 				}
 			}
-			$base_bpm = max( 29, min( 284, self::round_ratio_even( 60000000, $initial_mpqn ) ) );
+			// Zero is Yamaha's 117 BPM sentinel, so a newly encoded base must be >= 30.
+			$base_bpm = max( 30, min( 284, self::round_ratio_even( 60000000, $initial_mpqn ) ) );
+			if ( null !== $hints['header'] ) {
+				$tempo_byte = ord( $hints['header'][ 'fil' === $hints['variant'] ? 0x33 : 0x24 ] );
+				$base_bpm = $tempo_byte ? $tempo_byte + 29 : self::ESEQ_DEFAULT_BPM;
+			}
+			// A restored base may differ even when the MIDI has no explicit tempo.
+			if ( empty( $tempos ) || 0 !== $tempos[0]['tick'] ) {
+				array_unshift( $tempos, array( 'tick' => 0, 'seq' => 1, 'mpqn' => self::DEFAULT_MPQN ) );
+			}
 
 			if ( ! empty( $titles ) ) {
 				/* MIDI text bytes are Latin-1 in the APS reference, so retain them verbatim. */
@@ -1102,8 +1329,7 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 			}
 			self::validate_tick( $last_tick );
 
-			$has_notes       = false;
-			$has_controllers = false;
+			$playback_flags = self::analyze_playback_flags( $normalized );
 			$first_real_tick = null;
 			$first_note_tick = null;
 			$last_real_tick  = null;
@@ -1118,67 +1344,57 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 					$first_real_tick = $event['tick'];
 				}
 				$last_real_tick = $event['tick'];
-				if ( 0x80 === $high || 0x90 === $high ) {
-					$has_notes = true;
-				}
 				if ( 0x90 === $high && strlen( $raw ) >= 3 && ord( $raw[2] ) > 0 && null === $first_note_tick ) {
 					$first_note_tick = $event['tick'];
-				}
-				if ( 0xB0 === $high ) {
-					$has_controllers = true;
 				}
 			}
 			$delay_before = null !== $first_note_tick ? $first_note_tick : ( null !== $first_real_tick ? $first_real_tick : 0 );
 			$delay_after  = null !== $last_real_tick ? max( 0, $last_tick - $last_real_tick ) : 0;
 
-			$markers = empty( $signatures ) ? array() : self::build_time_signature_markers( $signatures, $last_tick );
-			$combined = array();
-			$combined_seq = 0;
+			$combined = $normalized;
+			unset( $normalized );
 			$combined[] = array(
 				'tick'  => 0,
-				'order' => 0,
-				'seq'   => $combined_seq++,
+				'seq'   => 0,
 				'raw'   => "\xF1\x00",
 			);
-			foreach ( $markers as $marker ) {
-				$combined[] = array(
-					'tick'  => $marker['tick'],
-					'order' => 1,
-					'seq'   => $combined_seq++,
-					'raw'   => "\xF9" . chr( $marker['numerator'] ) . chr( $marker['power'] ),
-				);
-			}
+			self::append_time_signature_markers( $combined, $signatures, $last_tick );
 
 			foreach ( $tempos as $tempo ) {
-				$factor = self::round_ratio_even( 60000000000, $tempo['mpqn'] * $base_bpm );
-				$factor = max( 1, min( self::ESEQ_DELAY_MAX, $factor ) );
+				$factor = self::round_ratio_even( intdiv( 60000000, $base_bpm ) * 1000, $tempo['mpqn'] );
+				if ( $factor < 1 || $factor > self::ESEQ_DELAY_MAX ) {
+					$boundary = max( 1, min( self::ESEQ_DELAY_MAX, $factor ) );
+					// Truncation of a valid maximum FB can round its inverse up by one.
+					if ( intdiv( intdiv( 60000000, $base_bpm ) * 1000, $boundary ) !== $tempo['mpqn'] ) {
+						throw new APS_EMC_Conversion_Exception( 'The MIDI tempo is outside the E-SEQ relative-tempo range for this header.' );
+					}
+					$factor = $boundary;
+				}
 				if ( 0 === $tempo['tick'] && 1000 === $factor ) {
 					continue;
 				}
 				$combined[] = array(
 					'tick'  => $tempo['tick'],
-					'order' => 2,
-					'seq'   => $combined_seq++,
+					'seq'   => $tempo['seq'],
 					'raw'   => "\xFB" . self::encode_eseq_14( $factor ),
 				);
 			}
 
-			foreach ( $normalized as $event ) {
-				$combined[] = array(
-					'tick'  => $event['tick'],
-					'order' => $event['seq'] + 10,
-					'seq'   => $combined_seq++,
-					'raw'   => $event['raw'],
-				);
-			}
-			unset( $normalized );
 			self::check_event_count( count( $combined ) );
-			usort( $combined, array( __CLASS__, 'compare_tick_order_seq' ) );
+			usort( $combined, array( __CLASS__, 'compare_tick_seq' ) );
 
 			$stream        = '';
 			$previous_tick = 0;
 			$first         = true;
+			$sysex_open    = false;
 			foreach ( $combined as $event ) {
+				$raw = $event['raw'];
+				if ( $sysex_open && "\xF7" !== $raw[0] ) {
+					if ( 1 === $event['seq'] && "\xF9" === $raw[0] ) {
+						continue; // A generated barline inside SysEx is never transmitted.
+					}
+					throw new APS_EMC_Conversion_Exception( 'Cannot preserve an event interleaved with MIDI SysEx continuation packets.' );
+				}
 				if ( $first ) {
 					$first = false;
 				} else {
@@ -1188,7 +1404,10 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 					}
 					self::append_bounded( $stream, self::encode_eseq_delta( $delta, false ) );
 				}
-				self::append_bounded( $stream, $event['raw'] );
+				self::append_bounded( $stream, "\xF7" === $raw[0] ? substr( $raw, 1 ) : $raw );
+				if ( "\xF0" === $raw[0] || "\xF7" === $raw[0] ) {
+					$sysex_open = strlen( $raw ) < 2 || "\xF7" !== substr( $raw, -1 );
+				}
 				$previous_tick = $event['tick'];
 			}
 
@@ -1201,6 +1420,7 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 
 			if ( 'mda' === $container ) {
 				$header = self::build_mda_header( strlen( $stream ), $base_bpm, $filename_hint );
+				$header = self::restore_eseq_header( $header, $hints, strlen( $stream ), $title, $titles, $filename_hint, $playback_flags, ! empty( $controllers ) );
 				$output = $header . $stream;
 				self::validate_output_size( $output );
 				return $output;
@@ -1211,18 +1431,364 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 				$base_bpm,
 				$title,
 				$filename_hint,
-				$markers,
+				$signatures,
 				$previous_tick,
 				$delay_before,
 				$delay_after,
-				$has_notes,
-				$has_controllers
+				$playback_flags
 			);
+			$header = self::restore_eseq_header( $header, $hints, strlen( $stream ), $title, $titles, $filename_hint, $playback_flags, ! empty( $controllers ) );
 			$output = $header . $stream;
 			$remainder = strlen( $output ) % 2048;
 			if ( 0 !== $remainder ) {
 				self::append_bounded( $output, str_repeat( self::ESEQ_PADDING_BYTE, 2048 - $remainder ) );
 			}
+			self::validate_output_size( $output );
+			return $output;
+		}
+
+		/** Read only known, bounded APS archive records; uploaded text is untrusted. */
+		private static function eseq_midi_hints( array $events, string $container ): array {
+			$hint = array( 'origin' => false, 'header' => null, 'variant' => null, 'blank' => false );
+			$slice = null;
+			$source_variant = null;
+			foreach ( $events as $event ) {
+				$raw = $event['raw'];
+				if ( "\xFF" !== $raw[0] || ! in_array( ord( $raw[1] ), array( 1, 3 ), true ) ) {
+					continue;
+				}
+				$text = trim( self::midi_event_payload( $raw, 2 ) );
+				if ( self::CONVERSION_TEXT === $text ) {
+					$hint['origin'] = true;
+				}
+				if ( 0 === strpos( $text, 'APS-ESEQ-TIMING ' ) ) {
+					$hint['origin'] = true;
+					$hint['blank'] = 1 === preg_match( '/(?:^|\s)source_title_blank=1(?:\s|$)/', $text );
+				}
+				if ( 0 !== strpos( $text, 'APS-ESEQ-HEADER ' ) || strlen( $text ) > 2048 ) {
+					continue;
+				}
+				if ( ! isset( $hint['source_note_mask'] ) && preg_match( '/(?:^|\s)source_note_mask=([a-fA-F0-9]{4})(?:\s|$)/', $text, $match ) ) {
+					$hint['source_note_mask'] = hexdec( $match[1] );
+				}
+				if ( null === $slice && preg_match( '/(?:^|\s)slice27_77=([a-fA-F0-9]{160})(?:\s|$)/', $text, $match ) ) {
+					$slice = hex2bin( $match[1] );
+				}
+				if ( null === $hint['header'] && preg_match( '/(?:^|\s)prefix00_stream=([a-fA-F0-9]+)(?:\s|$)/', $text, $match ) ) {
+					$hex = $match[1];
+					if ( ! in_array( strlen( $hex ), array( 0x57 * 2, 0x77 * 2, 0x200 * 2 ), true ) ) {
+						continue;
+					}
+					$header = hex2bin( $hex );
+					if ( "\xFE" !== $header[0] || self::ESEQ_SIGNATURE !== substr( $header, 7, 8 ) ) {
+						continue;
+					}
+					$variant = null;
+					if ( self::is_q11( $header ) && self::Q11_STREAM_START === strlen( $header ) ) {
+						$variant = 'q11';
+					} elseif ( self::MDA_HEADER_SIZE === strlen( $header ) ) {
+						// Older MDA archives included the first 32 bytes of music in a FIL slice.
+						// Never restore those as header fields, even for filename-detected MDA.
+						$source_variant = 'mda';
+						$hint['origin'] = true;
+						if ( self::MDA_PREFIX !== substr( $header, 0, 7 ) || self::MDA_CONSTANTS !== substr( $header, 0x17, 8 ) ) {
+							continue;
+						}
+						$variant = 'mda';
+					} elseif ( self::ESEQ_HEADER_SIZE === strlen( $header ) && ! self::is_q11( $header ) && 0x40 === ord( $header[0x19] ) && 0x50 === self::read_u32_le( $header, 0x1B ) ) {
+						$variant = 'fil';
+					}
+					if ( null !== $variant ) {
+						$source_variant = $variant;
+						$hint['origin'] = true;
+						if ( ( 'mda' === $container ) === ( 'mda' === $variant ) ) {
+							$hint['header'] = $header;
+							$hint['variant'] = $variant;
+						}
+					}
+				}
+			}
+			if ( null !== $slice ) {
+				$hint['origin'] = true;
+				if ( null === $hint['header'] && 'fil' === $container && ( null === $source_variant || 'fil' === $source_variant ) ) {
+					$hint['header'] = self::fil_template();
+					self::replace_bytes( $hint['header'], 0x27, $slice );
+					$hint['variant'] = 'fil';
+				}
+			}
+			return $hint;
+		}
+
+		private static function restore_eseq_header( string $generated, array $hints, int $stream_length, string $title, array $titles, string $filename, array $flags, bool $routed ): string {
+			if ( null === $hints['header'] ) {
+				return $generated;
+			}
+			$header = $hints['header'];
+			$used_length = strlen( $header ) + $stream_length;
+			// Retain opaque source fields, including firmware flags and factory timing
+			// bookkeeping. Refresh note routing only when the performance was edited.
+			if ( 'mda' === $hints['variant'] ) {
+				self::replace_bytes( $header, 0x1F, self::pack_u32_le( $used_length ) );
+			} else {
+				self::replace_bytes( $header, 3, self::pack_u32_le( $used_length ) );
+				self::replace_bytes( $header, 0x1F, self::pack_u32_le( 'q11' === $hints['variant'] ? $used_length : $stream_length ) );
+				$original_title = self::decode_eseq_title( substr( $header, 0x57, 32 ) );
+				if ( ! empty( $titles ) && $title !== $original_title && ! ( $hints['blank'] && 'Yamaha File' === trim( $title ) ) ) {
+					self::replace_bytes( $header, 0x57, self::encode_eseq_title( $title ) );
+				}
+				if ( 'fil' === $hints['variant'] ) {
+					if ( $routed && $flags['pedal'] && 0 === ord( $header[0x51] ) ) {
+						$header[0x51] = "\x01";
+					}
+					$original_mask = $hints['source_note_mask'] ?? ( ord( $header[0x54] ) | ( ord( $header[0x55] ) << 8 ) );
+					if ( $original_mask !== $flags['notes'] ) {
+						self::replace_bytes( $header, 0x54, self::pack_u16_le( $flags['notes'] ) );
+					}
+				}
+			}
+			if ( '' !== $filename ) {
+				self::replace_bytes( $header, 0x27, self::sanitize_filename_key( $filename ) );
+			}
+			return $header;
+		}
+
+		private static function analyze_playback_flags( array $events ): array {
+			$flags = array( 'notes' => 0, 'pedal' => false, 'xg' => false );
+			$prefix = null;
+			foreach ( $events as $event ) {
+				$raw = $event['raw'];
+				if ( '' === $raw ) {
+					continue;
+				}
+				$status = ord( $raw[0] );
+				if ( 0xF0 === $status || 0xF7 === $status ) {
+					if ( 0xF0 === $status ) {
+						$prefix = '';
+					}
+					if ( null !== $prefix ) {
+						$complete = strlen( $raw ) > 1 && "\xF7" === substr( $raw, -1 );
+						$body = $complete ? substr( $raw, 1, -1 ) : substr( $raw, 1 );
+						$prefix .= substr( $body, 0, 6 - strlen( $prefix ) );
+						if ( $complete ) {
+							$flags['xg'] = $flags['xg'] || ( 6 === strlen( $prefix ) && "\x43" === $prefix[0] && 0x10 === ( ord( $prefix[1] ) & 0xF0 ) && "\x4C\x00\x00\x7E" === substr( $prefix, 2 ) );
+							$prefix = null;
+						}
+					}
+				} elseif ( strlen( $raw ) === 3 ) {
+					if ( $status >= 0x80 && $status <= 0x9F ) {
+						$flags['notes'] |= 1 << ( $status & 0x0F );
+					} elseif ( 0xB2 === $status && in_array( ord( $raw[1] ), array( 64, 67 ), true ) ) {
+						$flags['pedal'] = true;
+					}
+				}
+			}
+			$flags['pedal'] = $flags['pedal'] && ! ( $flags['notes'] & 4 );
+			return $flags;
+		}
+
+		private static function write_playback_flags( string &$header, array $flags ): void {
+			$header[0x45] = chr( (int) $flags['xg'] );
+			$header[0x51] = chr( (int) $flags['pedal'] );
+			self::replace_bytes( $header, 0x54, self::pack_u16_le( $flags['notes'] ) );
+		}
+
+		private static function yamaha_pedal_controllers( array $events ): array {
+			$continuous = array();
+			$occupied = array();
+			foreach ( $events as $event ) {
+				$raw = $event['raw'];
+				if ( 3 !== strlen( $raw ) ) {
+					continue;
+				}
+				if ( "\x82" === $raw[0] || "\x92" === $raw[0] ) {
+					return array();
+				}
+				$controller = ord( $raw[1] );
+				if ( ! in_array( $controller, array( 64, 67 ), true ) ) {
+					continue;
+				}
+				if ( "\xB0" === $raw[0] && ord( $raw[2] ) > 0 && ord( $raw[2] ) < 127 ) {
+					$continuous[ $controller ] = true;
+				} elseif ( "\xB2" === $raw[0] ) {
+					$occupied[ $controller ] = true;
+				}
+			}
+			return array_diff_key( $continuous, $occupied );
+		}
+
+		/** Recognize complete GM, GM2, GS and XG resets, including multi-packet SysEx. */
+		private static function observe_pedal_reset( string $raw, array &$state ): void {
+			$payload = self::midi_event_payload( $raw, 1 );
+			// Eleven bytes suffice to distinguish an oversized dump from the longest valid reset.
+			$prefix = $state['sysex'] ?? '';
+			$state['sysex'] = $prefix . substr( $payload, 0, 11 - strlen( $prefix ) );
+			if ( "\xF7" !== substr( $payload, -1 ) ) {
+				return;
+			}
+			$reset = $state['sysex'];
+			unset( $state['sysex'] );
+			// Data bytes and the terminator have already passed SysEx validation.
+			$gm = 5 === strlen( $reset ) && "\x7E" === $reset[0] && "\x09" === $reset[2]
+				&& ( "\x01" === $reset[3] || "\x03" === $reset[3] );
+			$gs = 10 === strlen( $reset ) && "\x41" === $reset[0] && ord( $reset[1] ) < 0x20
+				&& "\x42\x12\x40\x00\x7F\x00\x41\xF7" === substr( $reset, 2 );
+			$xg = 8 === strlen( $reset ) && "\x43" === $reset[0] && 0x10 === ( ord( $reset[1] ) & 0xF0 )
+				&& "\x4C\x00\x00\x7E\x00\xF7" === substr( $reset, 2 );
+			if ( $gm || $gs || $xg ) {
+				$state = array();
+			}
+		}
+
+		private static function pedal_messages( string $raw, array $controllers, array &$state ): array {
+			if ( $controllers && 3 === strlen( $raw ) && "\x79" === $raw[1] ) {
+				if ( "\xB0" === $raw[0] ) {
+					// CC121 affects channel 1 only. Release just the active synthesized lanes on 3.
+					$messages = array( $raw );
+					foreach ( array( 64, 67 ) as $controller ) {
+						if ( ! empty( $state['detail'][ $controller ] ) ) {
+							$messages[] = "\xB2" . chr( $controller ) . "\x00";
+						}
+					}
+					$state = array();
+					return $messages;
+				}
+				if ( "\xB2" === $raw[0] ) {
+					unset( $state['detail'] ); // Channel 1's binary layer is still active.
+				}
+			}
+			if ( 3 !== strlen( $raw ) || "\xB0" !== $raw[0] || ! isset( $controllers[ ord( $raw[1] ) ] ) ) {
+				return array( $raw );
+			}
+			$controller = ord( $raw[1] );
+			$value = ord( $raw[2] );
+			$before = $state['raw'][ $controller ] ?? 0;
+			$low = 64 === $controller ? 82 : 61;
+			$high = 64 === $controller ? 84 : 64;
+			$messages = array();
+			if ( $value >= $high && $before < $high ) {
+				$messages[] = "\xB0" . $raw[1] . "\x7F";
+			} elseif ( $value < $low && $before >= $low ) {
+				$messages[] = "\xB0" . $raw[1] . "\x00";
+			}
+			if ( $value !== ( $state['detail'][ $controller ] ?? 0 ) ) {
+				$messages[] = "\xB2" . substr( $raw, 1 );
+			}
+			$state['raw'][ $controller ] = $value;
+			$state['detail'][ $controller ] = $value;
+			return $messages;
+		}
+
+		private static function route_yamaha_pedals( array $events, array $controllers ): array {
+			$out = array();
+			$previous = array();
+			foreach ( $events as $event ) {
+				if ( "\xF0" === $event['raw'][0] || "\xF7" === $event['raw'][0] ) {
+					self::observe_pedal_reset( $event['raw'], $previous );
+				}
+				foreach ( self::pedal_messages( $event['raw'], $controllers, $previous ) as $raw ) {
+					$copy = $event;
+					if ( $raw !== $event['raw'] ) {
+						$copy['raw'] = $raw;
+					}
+					$out[] = $copy;
+					self::check_event_count( count( $out ) );
+				}
+			}
+			return $out;
+		}
+
+		/** MID2ESEQ 2.01 clock and scheduler, with optional Yamaha pedal companions. */
+		private static function write_legacy_eseq( array $midi, string $filename, string $cc7_policy, array $controllers, bool $yamaha_flags ): string {
+			$events = self::apply_cc7_policy( $midi['events'], $cc7_policy );
+			$elapsed = 0;
+			$previous_tick = 0;
+			$mpqn = self::DEFAULT_MPQN;
+			$output_tick = 0;
+			$crowded = 0;
+			$first_output = true;
+			$first_onset = true;
+			$highest_note_channel = 0;
+			$title = null;
+			$stream = "\xF1\x00";
+			$previous_pedals = array();
+			$flag_events = array();
+			foreach ( $events as $event ) {
+				$elapsed += ( $event['tick'] - $previous_tick ) * $mpqn;
+				$previous_tick = $event['tick'];
+				$raw = $event['raw'];
+				$status = ord( $raw[0] );
+				if ( 0xFF === $status ) {
+					$type = ord( $raw[1] );
+					$payload = self::midi_event_payload( $raw, 2 );
+					if ( 0x51 === $type ) {
+						$mpqn = ord( $payload[0] ) * 65536 + ord( $payload[1] ) * 256 + ord( $payload[2] );
+						continue;
+					}
+					if ( 0x03 === $type && null === $title && '' !== trim( $payload ) ) {
+						$title = substr( $payload, 0, 32 );
+					}
+					if ( 0x20 !== $type ) {
+						continue;
+					}
+					$raw = "\xFF" . $payload;
+				} elseif ( 0xF0 === $status || 0xF7 === $status ) {
+					if ( $controllers ) {
+						self::observe_pedal_reset( $raw, $previous_pedals );
+					}
+					$raw = chr( $status ) . self::midi_event_payload( $raw, 1 );
+				}
+				$high = $status & 0xF0;
+				$note_on = 0x90 === $high && ord( $raw[2] ) > 0;
+				$pedal_on = 0xB0 === $high && in_array( ord( $raw[1] ), array( 64, 67 ), true ) && ord( $raw[2] ) > 0;
+				if ( $first_output ) {
+					$elapsed = 0;
+					$first_output = false;
+				}
+				if ( $first_onset && ( $note_on || $pedal_on ) ) {
+					$elapsed = max( $elapsed, 1000000 * $midi['division'] );
+					$first_onset = false;
+				}
+				if ( $note_on ) {
+					$highest_note_channel = max( $highest_note_channel, $status & 0x0F );
+				}
+				$microseconds = intdiv( $elapsed, $midi['division'] );
+				// Divide before multiplication to avoid overflowing 64-bit integers on hostile input.
+				$desired = intdiv( $microseconds, 60000000 ) * 44928 + intdiv( ( $microseconds % 60000000 ) * 44928, 60000000 );
+				self::validate_tick( $desired );
+				$delay = $desired > $output_tick ? $desired - $output_tick : ++$crowded;
+				if ( $delay >= 3 ) {
+					$crowded = 0;
+					$output_tick += $delay;
+					self::validate_tick( $output_tick );
+					self::append_bounded( $stream, self::encode_eseq_delta( $delay, false ) );
+				}
+				foreach ( self::pedal_messages( $raw, $controllers, $previous_pedals ) as $message ) {
+					self::append_bounded( $stream, 0xF7 === $status ? substr( $message, 1 ) : $message );
+					$flag_events[] = array( 'raw' => $message );
+					self::check_event_count( count( $flag_events ) );
+				}
+			}
+			$output_tick += 1498;
+			self::validate_tick( $output_tick );
+			self::append_bounded( $stream, "\xF4\x5A\x0B\xF2" );
+			$header = self::fil_template();
+			$used = strlen( $header ) + strlen( $stream );
+			self::replace_bytes( $header, 3, self::pack_u32_le( $used ) );
+			self::replace_bytes( $header, 0x1F, self::pack_u32_le( strlen( $stream ) ) );
+			$header[0x24] = $header[0x33] = "\x58";
+			self::replace_bytes( $header, 0x27, substr( self::sanitize_filename_key( $filename ), 0, 8 ) . 'FIL' );
+			self::replace_bytes( $header, 0x37, self::pack_u32_le( $output_tick ) );
+			self::replace_bytes( $header, 0x41, self::pack_u16_be( ( $used - 1 ) & 0x7FF ) );
+			$header[0x50] = chr( min( $highest_note_channel, 2 ) );
+			if ( null === $title ) {
+				$title = self::utf8_to_latin1( pathinfo( basename( $filename ), PATHINFO_FILENAME ) );
+				$title = '' === trim( $title ) ? 'Untitled' : $title;
+			}
+			self::replace_bytes( $header, 0x57, self::encode_eseq_title( $title ) );
+			if ( $yamaha_flags ) {
+				self::write_playback_flags( $header, self::analyze_playback_flags( $flag_events ) );
+			}
+			$output = $header . $stream;
 			self::validate_output_size( $output );
 			return $output;
 		}
@@ -1249,63 +1815,33 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 			return $scaled;
 		}
 
-		private static function build_time_signature_markers( array $signatures, int $last_tick ): array {
-			usort( $signatures, array( __CLASS__, 'compare_signature' ) );
-			$deduped = array();
-			$seen    = array();
-			foreach ( $signatures as $signature ) {
-				$key = $signature['tick'] . ':' . $signature['numerator'] . ':' . $signature['power'];
-				if ( isset( $seen[ $key ] ) ) {
-					continue;
+		/** Preflight all meter segments before expanding their non-overlapping barlines. */
+		private static function append_time_signature_markers( array &$combined, array $signatures, int $last_tick ): void {
+			$total = 0;
+			$segments = array();
+			foreach ( $signatures as $index => $signature ) {
+				$stop = $signatures[ $index + 1 ]['tick'] ?? $last_tick;
+				$measure = self::round_ratio_even( self::ESEQ_DIVISION * $signature['numerator'] * 4, 1 << $signature['power'] );
+				$count = max( 1, intdiv( $stop - $signature['tick'] + $measure - 1, $measure ) );
+				$total += $count;
+				if ( $total > self::MAX_MARKERS ) {
+					throw new APS_EMC_Conversion_Exception( 'The MIDI time-signature map would generate more than 50,000 E-SEQ bar markers.' );
 				}
-				$seen[ $key ] = true;
-				$deduped[]    = $signature;
+				$segments[] = array( $measure, $count );
 			}
-
-			$markers = array();
-			$keys    = array();
-			$count   = count( $deduped );
-			for ( $index = 0; $index < $count; ++$index ) {
-				$signature = $deduped[ $index ];
-				$next_tick = ( $index + 1 < $count ) ? $deduped[ $index + 1 ]['tick'] : $last_tick;
-				$stop_tick = max( $signature['tick'], $next_tick );
-				$denominator = 1 << $signature['power'];
-				$measure = max(
-					1,
-					self::round_ratio_even( self::ESEQ_DIVISION * $signature['numerator'] * 4, $denominator )
-				);
-
-				for ( $cursor = $signature['tick']; $cursor < $stop_tick || $cursor === $signature['tick']; $cursor += $measure ) {
-					$key = $cursor . ':' . $signature['numerator'] . ':' . $signature['power'];
-					if ( ! isset( $keys[ $key ] ) ) {
-						$keys[ $key ] = true;
-						$markers[] = array(
-							'tick'      => $cursor,
-							'numerator' => $signature['numerator'],
-							'power'     => $signature['power'],
-						);
-						if ( count( $markers ) > self::MAX_MARKERS ) {
-							throw new APS_EMC_Conversion_Exception( 'The MIDI time-signature map would generate more than 50,000 E-SEQ bar markers.' );
-						}
-					}
-					if ( $cursor + $measure >= $stop_tick ) {
-						break;
-					}
+			self::check_event_count( count( $combined ) + $total );
+			foreach ( $segments as $index => $segment ) {
+				list( $measure, $count ) = $segment;
+				$signature = $signatures[ $index ];
+				$raw = "\xF9" . chr( $signature['numerator'] ) . chr( $signature['power'] );
+				for ( $i = 0; $i < $count; ++$i ) {
+					$combined[] = array(
+						'tick' => $signature['tick'] + $i * $measure,
+						'seq'  => $i ? 1 : $signature['seq'],
+						'raw'  => $raw,
+					);
 				}
 			}
-
-			usort( $markers, array( __CLASS__, 'compare_signature' ) );
-			return $markers;
-		}
-
-		private static function compare_signature( array $a, array $b ): int {
-			if ( $a['tick'] !== $b['tick'] ) {
-				return $a['tick'] <=> $b['tick'];
-			}
-			if ( $a['numerator'] !== $b['numerator'] ) {
-				return $a['numerator'] <=> $b['numerator'];
-			}
-			return $a['power'] <=> $b['power'];
 		}
 
 		private static function encode_eseq_delta( int $delta, bool $prefer_long ): string {
@@ -1323,13 +1859,13 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 					self::append_bounded( $out, "\xF4" . self::encode_eseq_14( $remaining ) );
 					break;
 				}
-				if ( $remaining <= 0xFF ) {
+				if ( $remaining <= 0x7F ) {
 					self::append_bounded( $out, "\xF3" . chr( $remaining ) );
 					break;
 				}
 				$chunk = min( $remaining, self::ESEQ_DELAY_MAX );
-				if ( $prefer_long && $remaining - $chunk > 0 && $remaining - $chunk <= 0xFF ) {
-					$chunk = max( 1, $remaining - 0x100 );
+				if ( $prefer_long && $remaining - $chunk > 0 && $remaining - $chunk <= 0x7F ) {
+					$chunk = max( 1, $remaining - 0x80 );
 				}
 				self::append_bounded( $out, "\xF4" . self::encode_eseq_14( $chunk ) );
 				$remaining -= $chunk;
@@ -1346,20 +1882,20 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 			int $end_tick,
 			int $delay_before,
 			int $delay_after,
-			bool $has_notes,
-			bool $has_controllers
+			array $playback_flags
 		): string {
 			$used_length = self::ESEQ_HEADER_SIZE + $stream_length;
 			if ( $used_length > 0xFFFFFFFF ) {
 				throw new APS_EMC_Conversion_Exception( 'The E-SEQ output is too large for its 32-bit length fields.' );
 			}
 
-			if ( ! empty( $markers ) ) {
-				$numerator = $markers[0]['numerator'];
-				$power     = $markers[0]['power'];
-			} else {
-				$numerator = 4;
-				$power     = 2;
+			$numerator = 4;
+			$power = 2;
+			foreach ( $markers as $marker ) {
+				if ( 0 === $marker['tick'] ) {
+					$numerator = $marker['numerator'];
+					$power = $marker['power'];
+				}
 			}
 			$denominator = min( 255, 1 << max( 0, min( 7, $power ) ) );
 
@@ -1373,8 +1909,7 @@ if ( ! class_exists( 'APS_EMC_Converter', false ) ) {
 			self::replace_bytes( $header, 0x37, self::pack_u32_le( max( 0, min( 0xFFFFFFFF, $end_tick ) ) ) );
 			self::replace_bytes( $header, 0x3B, self::pack_u16_le( max( 0, min( 0xFFFF, $delay_before ) ) ) );
 			self::replace_bytes( $header, 0x3F, self::pack_u16_le( max( 0, min( 0xFFFF, $delay_after ) ) ) );
-			self::replace_bytes( $header, 0x51, chr( $has_controllers ? 1 : 0 ) );
-			self::replace_bytes( $header, 0x54, chr( ( $has_notes ? 0x01 : 0 ) | ( $has_controllers ? 0x04 : 0 ) ) );
+			self::write_playback_flags( $header, $playback_flags );
 			self::replace_bytes( $header, 0x57, self::encode_eseq_title( $title ) );
 			return $header;
 		}

@@ -71,11 +71,16 @@
 		return dot > 0 ? name.slice(0, dot) : name;
 	}
 
+	function dosUpper(value) {
+		// FAT folds ASCII case. Unicode expansions could falsely match a different file.
+		return value.replace(/[a-z]/g, function (letter) { return letter.toUpperCase(); });
+	}
+
 	function safeDosStem(value) {
 		var source = Array.from(String(value || '').toUpperCase());
 		var output = '';
 		source.forEach(function (character) {
-			output += /^[A-Z0-9_-]$/.test(character) ? character : '_';
+			output += /^[A-Z0-9_~-]$/.test(character) ? character : '_';
 		});
 		output = output.replace(/^_+|_+$/g, '');
 		return output || 'PIANO';
@@ -93,7 +98,10 @@
 	}
 
 	function allocateDosName(filename, usedNames) {
-		var base = safeDosStem(filenameStem(filename));
+		var original = dosUpper(basename(filename));
+		// Keep existing legal FIL names intact so a repaired catalog works on its own.
+		var base = /^[A-Z0-9!#$%&'()@^_`{}~-]{1,8}\.FIL$/.test(original)
+			? filenameStem(original) : safeDosStem(filenameStem(filename));
 		/* DOS/Windows reserves these stems even when a normal extension is present. */
 		if (isDosDeviceStem(base)) {
 			base += '_';
@@ -210,12 +218,68 @@
 		return record;
 	}
 
+	function readField(bytes) {
+		return String.fromCharCode.apply(null, bytes).split('\0')[0].replace(/ +$/, '');
+	}
+
+	function titleBytes(title) {
+		if (title.length > 32 || /[^\x20-\x7e\xa0-\xff]/.test(title)) {
+			throw new Error('FIL titles must fit in 32 printable Latin-1 bytes.');
+		}
+		var field = new Uint8Array(32).fill(0x20);
+		for (var index = 0; index < title.length; index += 1) {
+			field[index] = title.charCodeAt(index);
+		}
+		return field;
+	}
+
+	// Only take ordering and legible titles from surviving, unambiguous records.
+	// Counts, playback flags, timing totals and filenames always come from the songs.
+	function recoverCatalog(bytes, songs) {
+		var ordered = [];
+		var titles = new Map();
+		var names = new Map();
+		songs.forEach(function (song) {
+			var name = dosUpper(basename(song.name));
+			names.set(name, names.has(name) ? null : song);
+		});
+		for (var slot = 0; slot < PIANODIR_MAX_TRACKS; slot += 1) {
+			var offset = PIANODIR_HEADER.length + slot * PIANODIR_RECORD_SIZE;
+			if (offset + 11 > bytes.length) {
+				break;
+			}
+			var stem = readField(bytes.subarray(offset, offset + 8));
+			var ext = readField(bytes.subarray(offset + 8, offset + 11));
+			var song = names.get(dosUpper(stem + '.' + ext));
+			if (!song || ordered.indexOf(song) !== -1) {
+				continue;
+			}
+			ordered.push(song);
+			var field = bytes.slice(offset + 0x30, offset + 0x50);
+			var title = readField(field);
+			if (field.length === 32 && title && !/^\xff+$/.test(title) && !/[^\x20-\x7e\xa0-\xff]/.test(title)) {
+				titles.set(song, field);
+			}
+		}
+		var label = readField(bytes.subarray(PIANODIR_METADATA_OFFSET, PIANODIR_TOTAL_DURATION_OFFSET));
+		return {
+			matched: ordered.length,
+			songs: ordered.concat(songs.filter(function (song) { return ordered.indexOf(song) < 0; })),
+			titles: titles,
+			diskTitle: /^[\x20-\x7e]+$/.test(label) ? label : ''
+		};
+	}
+
 	function prepareSong(song, usedNames) {
 		var bytes = copyBytes(song.bytes);
-		if (bytes.length < ESEQ_RECORD_END || !bytesEqualAt(bytes, ESEQ_SIGNATURE, 7)) {
+		if (bytes.length < ESEQ_RECORD_END || bytes[0] !== 0xFE || !bytesEqualAt(bytes, ESEQ_SIGNATURE, 7)) {
 			throw new Error('A completed file is not a valid Yamaha E-SEQ FIL song.');
 		}
-		if (bytesEqualAt(bytes, MDA_PREFIX, 0)) {
+		// Some large FIL songs also have a saturated 0xFFFF length word.
+		var q11 = bytesEqualAt(bytes, Q11_SIGNATURE, 0x0F);
+		var mda = bytesEqualAt(bytes, MDA_PREFIX, 0) && bytesEqualAt(bytes, [0x80, 0, 0x21, 0, 0x30, 0, 0, 0], 0x17)
+			&& bytesEqualAt(bytes, [0xF1, 0], 0x57);
+		if (!q11 && (mda || (/\.mda$/i.test(song.name) && bytesEqualAt(bytes, [0xF1, 0, 0xF9], 0x57)))) {
 			throw new Error('Clavinova MDA files require MUSIC.DIR, not PIANODIR.FIL.');
 		}
 
@@ -223,20 +287,30 @@
 		var key = dosKey(packagedName);
 		bytes.set(key, ESEQ_ORDER_KEY_OFFSET);
 		bytes[ESEQ_ORDER_KEY_OFFSET + 11] = 0x00;
+		if (typeof song.title === 'string') {
+			bytes.set(titleBytes(song.title), 0x57);
+		}
 
 		var record;
-		if (bytesEqualAt(bytes, Q11_SIGNATURE, 0x0F)) {
+		if (q11) {
 			record = q11Record(bytes, key);
 		} else {
 			record = bytes.slice(ESEQ_ORDER_KEY_OFFSET, ESEQ_RECORD_END);
 			record.set(key, 0);
+		}
+		if (song.catalogTitle && typeof song.title !== 'string') {
+			if (song.catalogTitle.length !== 32) {
+				throw new Error('Invalid directory title field.');
+			}
+			record.set(song.catalogTitle, 0x30);
 		}
 
 		return {
 			name: packagedName,
 			bytes: bytes,
 			record: record,
-			originalName: String(song.name || '')
+			originalName: String(song.name || ''),
+			renamed: dosUpper(basename(song.name)) !== packagedName
 		};
 	}
 
@@ -293,6 +367,9 @@
 		PIANODIR_MAX_TRACKS: PIANODIR_MAX_TRACKS,
 		buildPackage: buildPackage,
 		buildPianodir: buildPianodir,
+		readField: readField,
+		titleBytes: titleBytes,
+		recoverCatalog: recoverCatalog,
 		allocateDosName: allocateDosName,
 		dosKey: dosKey
 	};

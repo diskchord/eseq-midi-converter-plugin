@@ -23,7 +23,10 @@ function home_url() {
 }
 function wp_parse_url( $url ) { return parse_url( $url ); }
 function wp_salt() { return 'http-harness-test-salt'; }
-function get_transient() { return false; }
+function get_transient() {
+	// Exercise the actual rolling-window response over HTTP without sleeping ten minutes.
+	return isset( $_SERVER['HTTP_X_APS_TEST_RATE_LIMIT'] ) ? array_fill( 0, 75, time() - 599 ) : false;
+}
 function set_transient() { return true; }
 function wp_max_upload_size() { return 20 * MB_IN_BYTES; }
 function size_format( $bytes ) { return round( $bytes / MB_IN_BYTES, 1 ) . ' MB'; }

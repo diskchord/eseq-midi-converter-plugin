@@ -7,7 +7,7 @@
  */
 
 define( 'ABSPATH', __DIR__ . '/' );
-define( 'APS_EMC_VERSION', '1.2.0' );
+define( 'APS_EMC_VERSION', '1.4.1' );
 define( 'APS_EMC_FILE', dirname( __DIR__ ) . '/eseq-midi-converter.php' );
 define( 'APS_EMC_DIR', dirname( __DIR__ ) . '/' );
 define( 'APS_EMC_URL', 'https://example.com/wp-content/plugins/eseq-midi-converter/' );
@@ -107,12 +107,17 @@ integration_assert( false !== strpos( $html, 'Convert E-SEQ to MIDI' ), 'directi
 integration_assert( false !== strpos( $html, '<details class="aps-emc__options" data-options>' ), 'advanced controls use a native Options disclosure' );
 integration_assert( false === strpos( $html, '<details class="aps-emc__options" data-options open' ), 'Options disclosure is collapsed by default' );
 integration_assert( false !== strpos( $html, 'data-playback-fix checked' ), 'silent-MIDI repair is enabled by default' );
+integration_assert( false !== strpos( $html, 'data-preserve-header checked' ), 'original E-SEQ header retention is enabled by default' );
+integration_assert( false !== strpos( $html, 'data-preserve-timing>' ) && false !== strpos( $html, 'data-preserve-pedals>' ), 'timing and pedal preservation are available as opt-outs' );
+integration_assert( false !== strpos( $html, 'data-disklavier-conversion-options hidden' ), 'Disklavier conversion controls are hidden for MIDI output' );
 integration_assert( false !== strpos( $html, 'data-include-pianodir' ), 'Disklavier-ready package control is rendered' );
 integration_assert( false !== strpos( $html, 'data-include-pianodir aria-describedby=' ) && false !== strpos( $html, 'aria-describedby="aps-emc-1-pianodir-help" checked' ), 'Disklavier-ready package is enabled by default' );
 integration_assert( false !== strpos( $html, 'data-pianodir-options hidden' ), 'PIANODIR controls are initially concealed for E-SEQ-to-MIDI' );
 integration_assert( false !== strpos( $html, 'maxlength="64"' ) && false !== strpos( $html, 'data-disk-title' ), 'optional disk title is bounded to the directory metadata field' );
 integration_assert( false !== strpos( $html, 'Optional · 64 ASCII characters' ), 'disk title encoding limit is explained' );
-integration_assert( false !== strpos( $html, 'not a formatted floppy-disk image' ), 'PIANODIR UI explains the file-set limitation' );
+foreach ( array( 'data-direction="rebuild"', 'data-disks', 'data-disk-number', 'data-track-number', 'data-wait', 'data-export', 'value="img"', 'value="hfe"', 'value="index"' ) as $control ) {
+	integration_assert( false !== strpos( $html, $control ), 'Disk and batch control ' . $control . ' is available' );
+}
 $options_start = strpos( $html, '<details class="aps-emc__options"' );
 $options_end   = strpos( $html, '</details>', $options_start );
 $format_position = strpos( $html, 'data-format-options', $options_start );
@@ -124,7 +129,7 @@ integration_assert( false !== $pianodir_position && $pianodir_position < $option
 integration_assert( 'enqueued' === $test_styles['aps-emc-converter'], 'shortcode enqueues its stylesheet' );
 integration_assert( 'registered' === $test_scripts['aps-emc-disklav-package'], 'PIANODIR package builder is registered' );
 integration_assert( 'enqueued' === $test_scripts['aps-emc-converter'], 'shortcode enqueues its script' );
-integration_assert( array( 'aps-emc-disklav-package' ) === $test_script_dependencies['aps-emc-converter'], 'converter declares the package builder dependency' );
+integration_assert( array( 'aps-emc-disklav-package', 'aps-emc-disk-images', 'aps-emc-performance', 'aps-emc-review' ) === $test_script_dependencies['aps-emc-converter'], 'converter declares the package builder dependency' );
 
 preg_match( '/data-config="([^"]+)"/', $html, $matches );
 $config = json_decode( html_entity_decode( $matches[1], ENT_QUOTES, 'UTF-8' ), true );
@@ -160,11 +165,11 @@ integration_assert( 'http://example.com:80' === $origin->invoke( $handler, 'http
 $repair_policy = new ReflectionMethod( $handler, 'requested_cc7_policy' );
 $repair_policy->setAccessible( true );
 $_POST = array();
-integration_assert( 'playback_fix_100' === $repair_policy->invoke( $handler, 'eseq-to-midi' ), 'missing repair option uses automatic repair for MIDI output' );
+integration_assert( 'remove_startup_mutes' === $repair_policy->invoke( $handler, 'eseq-to-midi' ), 'missing repair option uses automatic repair for MIDI output' );
 $_POST['playback_fix'] = '0';
 integration_assert( 'preserve' === $repair_policy->invoke( $handler, 'eseq-to-midi' ), 'Options panel can request controller-exact preservation' );
 $_POST['playback_fix'] = '1';
-integration_assert( 'playback_fix_100' === $repair_policy->invoke( $handler, 'eseq-to-midi' ), 'checked repair option selects the conservative APS repair' );
+integration_assert( 'remove_startup_mutes' === $repair_policy->invoke( $handler, 'eseq-to-midi' ), 'checked repair option selects APS startup mute removal' );
 $_POST['playback_fix'] = 'unexpected';
 try {
 	$repair_policy->invoke( $handler, 'eseq-to-midi' );
@@ -173,6 +178,27 @@ try {
 	integration_assert( false !== stripos( $exception->getMessage(), 'repair option' ), 'invalid repair option returns a targeted error' );
 }
 integration_assert( 'preserve' === $repair_policy->invoke( $handler, 'midi-to-eseq' ), 'MIDI-to-E-SEQ keeps controller data unchanged' );
+$_POST = array();
+
+$conversion_policy = new ReflectionMethod( $handler, 'requested_policy' );
+$conversion_policy->setAccessible( true );
+foreach ( array( 'metadata_policy' => array( 'archival', 'clean' ), 'timing_policy' => array( 'auto', 'preserve', 'mid2eseq' ), 'pedal_policy' => array( 'auto', 'preserve', 'yamaha' ) ) as $key => $allowed ) {
+	$_POST = array();
+	integration_assert( $allowed[0] === $conversion_policy->invoke( $handler, $key, $allowed, $allowed[0] ), 'missing ' . $key . ' uses the default' );
+	foreach ( $allowed as $value ) {
+		$_POST[ $key ] = $value;
+		integration_assert( $value === $conversion_policy->invoke( $handler, $key, $allowed, $allowed[0] ), 'requested ' . $key . ' reaches the converter' );
+	}
+	foreach ( array( 'invalid', array( 'auto' ) ) as $value ) {
+		$_POST[ $key ] = $value;
+		try {
+			$conversion_policy->invoke( $handler, $key, $allowed, $allowed[0] );
+			integration_assert( false, 'invalid ' . $key . ' is rejected' );
+		} catch ( APS_EMC_Conversion_Exception $exception ) {
+			integration_assert( true, 'invalid conversion policy rejected' );
+		}
+	}
+}
 $_POST = array();
 
 /* The per-address limiter retains only accepted requests from the last ten minutes. */
@@ -193,5 +219,19 @@ try {
 } catch ( APS_EMC_Conversion_Exception $exception ) {
 	integration_assert( 429 === $exception->getCode(), 'rate limiter returns HTTP 429 at the configured limit' );
 }
+
+$retry_after = new ReflectionProperty( $handler, 'retry_after' );
+$retry_after->setAccessible( true );
+integration_assert( $retry_after->getValue( $handler ) >= 599 && $retry_after->getValue( $handler ) <= 600, 'rolling limit advertises the full wait for a burst' );
+$test_transients[ $rate_key ] = array( time() - 10, time() - 595, time() - 570 );
+$test_filter_values['aps_emc_rate_limit'] = 2;
+try {
+	$rate_limit->invoke( $handler );
+	integration_assert( false, 'reduced limiter still applies' );
+} catch ( APS_EMC_Conversion_Exception $exception ) {
+	integration_assert( 429 === $exception->getCode() && abs( $retry_after->getValue( $handler ) - 30 ) <= 1, 'next opening honors lowered limit and unsorted timestamps' );
+}
+integration_assert( 150 === $config['maxFiles'], 'default batch can fill multiple disks' );
+integration_assert( false !== strpos( $plugin->render_converter( array( 'default_direction' => 'rebuild' ) ), 'data-direction="rebuild" aria-pressed="true"' ), 'shortcode can open directly in local rebuild mode' );
 
 echo 'WordPress integration tests passed: ' . $test_assertions . " assertions.\n";
